@@ -1,0 +1,90 @@
+import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { PressableScale } from '../../components/PressableScale';
+import { Skeleton } from '../../components/Skeleton';
+import { EmptyState, Muted, Title } from '../../components/ui';
+import { tradesQuery } from '../../lib/api';
+import { useUserId } from '../../lib/auth';
+import type { TradeStatus } from '../../lib/types';
+import { colors, fonts, radius } from '../../theme';
+
+const STATUS: Record<TradeStatus, { label: string; color: string }> = {
+  proposed: { label: 'Proposta', color: colors.give },
+  accepted: { label: 'Aceita', color: colors.receive },
+  scheduled: { label: 'Encontro marcado', color: colors.receive },
+  completed: { label: 'Concluída', color: colors.textMuted },
+  cancelled: { label: 'Cancelada', color: colors.textFaint },
+};
+
+export default function Mensagens() {
+  const me = useUserId();
+  const trades = useQuery(tradesQuery());
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
+      <FlatList
+        data={trades.data ?? []}
+        keyExtractor={(t) => t.id}
+        contentContainerStyle={{ padding: 20, gap: 12 }}
+        refreshControl={<RefreshControl refreshing={trades.isRefetching} onRefresh={() => void trades.refetch()} tintColor={colors.receive} />}
+        ListHeaderComponent={
+          <View style={{ gap: 14, marginBottom: 6 }}>
+            <Title>Mensagens</Title>
+            {trades.isLoading && [0, 1, 2].map((i) => <Skeleton key={i} height={68} radius={16} />)}
+          </View>
+        }
+        ListEmptyComponent={
+          trades.isLoading ? undefined : (
+            <EmptyState title="Nenhuma conversa ainda" text="Quando você propuser ou receber uma troca, a conversa aparece aqui." />
+          )
+        }
+        renderItem={({ item, index }) => {
+          const other = item.proposer_id === me ? item.receiver : item.proposer;
+          const status = STATUS[item.status];
+          const incoming = item.status === 'proposed' && item.receiver_id === me;
+          return (
+            <Animated.View entering={FadeInDown.delay(index * 60).springify()}>
+              <PressableScale
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/trade/[id]', params: { id: item.id } })}
+                style={styles.row}
+              >
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{other.display_name.slice(0, 2).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.name}>{other.display_name}</Text>
+                  <Muted>{incoming ? 'Nova proposta para você' : (other.neighborhood ?? '')}</Muted>
+                </View>
+                <View style={[styles.badge, { borderColor: status.color }]}>
+                  <Text style={[styles.badgeText, { color: status.color }]}>{status.label}</Text>
+                </View>
+              </PressableScale>
+            </Animated.View>
+          );
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: fonts.bodyBold, fontSize: 15, color: colors.text },
+  name: { fontFamily: fonts.bodySemi, fontSize: 15, color: colors.text },
+  badge: { borderWidth: 1, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { fontFamily: fonts.bodySemi, fontSize: 12 },
+});

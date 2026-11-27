@@ -7,7 +7,7 @@ import { Icon } from '../../components/Icon';
 import { Button, Muted, Title } from '../../components/ui';
 import { myListQuery, tradesQuery, useDeleteAccount } from '../../lib/api';
 import { useMyProfile } from '../../lib/auth';
-import { PRIVACY_POLICY_URL } from '../../lib/links';
+import { COMPANY_NAME, PRIVACY_POLICY_URL, SUPPORT_EMAIL } from '../../lib/links';
 import { unregisterPush } from '../../lib/notifications';
 import { DURATION, snappy, stagger } from '../../lib/motion';
 import { supabase } from '../../lib/supabase';
@@ -87,9 +87,12 @@ export default function Perfil() {
               await supabase.auth.signOut();
             }}
           />
-          {PRIVACY_POLICY_URL ? (
-            <Button variant="ghost" label="Política de privacidade" onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)} />
-          ) : null}
+          <Button variant="ghost" label="Política de privacidade" onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)} />
+          <Button
+            variant="ghost"
+            label="Fale com a gente"
+            onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=TrocaíTcg`)}
+          />
           <Button
             variant="ghost"
             label="Excluir conta"
@@ -102,7 +105,8 @@ export default function Perfil() {
           )}
         </Animated.View>
         <Muted style={{ textAlign: 'center' }}>
-          TrocaíTcg é um app de fãs, sem vínculo com Nintendo, Creatures, GAME FREAK ou The Pokémon Company.
+          TrocaíTcg é feito pela {COMPANY_NAME}. É um app de fãs, sem vínculo com Nintendo, Creatures, GAME FREAK ou The
+          Pokémon Company.
         </Muted>
       </ScrollView>
     </SafeAreaView>

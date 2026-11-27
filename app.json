@@ -10,7 +10,7 @@
     "backgroundColor": "#121418",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.isekailabs.trocaitcg",
+      "bundleIdentifier": "com.sidequeststudio.trocaitcg",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -79,7 +79,7 @@
       }
     },
     "android": {
-      "package": "com.isekailabs.trocaitcg",
+      "package": "com.sidequeststudio.trocaitcg",
       "adaptiveIcon": {
         "backgroundColor": "#121418",
         "foregroundImage": "./assets/android-icon-foreground.png",

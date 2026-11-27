@@ -107,9 +107,7 @@ export default function Login() {
                 setMessage(null);
               }}
             />
-            {PRIVACY_POLICY_URL ? (
-              <Button variant="ghost" label="Política de privacidade" onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)} />
-            ) : null}
+            <Button variant="ghost" label="Política de privacidade" onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)} />
           </Animated.View>
           <View style={{ height: 24 }} />
         </ScrollView>

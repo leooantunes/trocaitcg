@@ -52,12 +52,17 @@ export function registerForPush({ ask }: { ask: boolean }): Promise<void> {
   if (Platform.OS === 'web') return Promise.resolve();
   registering ??= (async () => {
     try {
-      // Android 13+: o diálogo de permissão só aparece depois que existe um canal.
+      // Android 8+: o push chega no canal "messages" (ver gatilho no banco).
+      // Falha aqui (visto no Expo Go) não pode impedir o registro do token: segue sem o canal.
       if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-          name: 'Mensagens e propostas',
-          importance: AndroidImportance.HIGH,
-        });
+        try {
+          await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+            name: 'Mensagens e propostas',
+            importance: AndroidImportance.HIGH,
+          });
+        } catch (e) {
+          if (__DEV__) console.warn('[push] canal não criado:', e instanceof Error ? e.message : e);
+        }
       }
       let { granted } = await Notifications.getPermissionsAsync();
       if (!granted && ask) ({ granted } = await Notifications.requestPermissionsAsync());

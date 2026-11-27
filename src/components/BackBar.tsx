@@ -5,7 +5,7 @@ import { colors, fonts } from '../theme';
 import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
 
-export function BackBar({ title, subtitle, left }: { title: string; subtitle?: string; left?: ReactNode }) {
+export function BackBar({ title, subtitle, left, right }: { title: string; subtitle?: string; left?: ReactNode; right?: ReactNode }) {
   return (
     <View style={styles.bar}>
       <PressableScale accessibilityLabel="Voltar" onPress={() => router.back()} style={styles.back}>
@@ -18,6 +18,7 @@ export function BackBar({ title, subtitle, left }: { title: string; subtitle?: s
         </Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
+      {right}
     </View>
   );
 }

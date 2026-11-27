@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +9,8 @@ import { Skeleton } from '../../components/Skeleton';
 import { EmptyState, Muted, Title } from '../../components/ui';
 import { tradesQuery } from '../../lib/api';
 import { useUserId } from '../../lib/auth';
+import { registerForPush } from '../../lib/notifications';
+import { snappy, stagger } from '../../lib/motion';
 import type { TradeStatus } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
 
@@ -23,6 +26,11 @@ export default function Mensagens() {
   const me = useUserId();
   const trades = useQuery(tradesQuery());
 
+  // Pede permissão de notificação aqui, onde o motivo é óbvio (avisos de mensagens e propostas).
+  useEffect(() => {
+    void registerForPush({ ask: true });
+  }, []);
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
       <FlatList
@@ -37,7 +45,12 @@ export default function Mensagens() {
           </View>
         }
         ListEmptyComponent={
-          trades.isLoading ? undefined : (
+          trades.isLoading ? undefined : trades.isError ? (
+            <EmptyState
+              title="Não consegui carregar suas conversas"
+              text="Confira sua conexão e puxe a tela para baixo para tentar de novo."
+            />
+          ) : (
             <EmptyState title="Nenhuma conversa ainda" text="Quando você propuser ou receber uma troca, a conversa aparece aqui." />
           )
         }
@@ -46,7 +59,7 @@ export default function Mensagens() {
           const status = STATUS[item.status];
           const incoming = item.status === 'proposed' && item.receiver_id === me;
           return (
-            <Animated.View entering={FadeInDown.delay(index * 60).springify()}>
+            <Animated.View entering={snappy(FadeInDown.delay(stagger(index, 30)))}>
               <PressableScale
                 accessibilityRole="button"
                 onPress={() => router.push({ pathname: '/trade/[id]', params: { id: item.id } })}

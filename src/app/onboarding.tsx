@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Carto } from '../components/Carto';
 import { Button, Field, Muted, Title } from '../components/ui';
 import { useSaveProfile } from '../lib/api';
+import { DURATION, snappy } from '../lib/motion';
 import { colors } from '../theme';
 
 /** Dois passos: nome → onde você troca. Cada passo entra deslizando. */
@@ -23,21 +24,21 @@ export default function Onboarding() {
           <Carto size={140} mood={step === 0 ? 'wave' : 'idle'} />
 
           {step === 0 ? (
-            <Animated.View key="s0" entering={FadeInRight.springify()} exiting={FadeOutLeft} style={styles.step}>
+            <Animated.View key="s0" entering={snappy(FadeInRight)} exiting={FadeOutLeft.duration(DURATION.quick)} style={styles.step}>
               <Title>Prazer! Eu sou o Carto.</Title>
               <Muted>Como os outros colecionadores vão te chamar?</Muted>
-              <Field label="Seu nome" value={name} onChangeText={setName} placeholder="Ex.: Leo A." autoFocus />
+              <Field label="Seu nome" value={name} onChangeText={setName} placeholder="Ex.: Leo A." maxLength={40} autoFocus />
               <Button label="Continuar" disabled={name.trim().length < 2} onPress={() => setStep(1)} />
             </Animated.View>
           ) : (
-            <Animated.View key="s1" entering={FadeInRight.springify()} exiting={FadeOutLeft} style={styles.step}>
+            <Animated.View key="s1" entering={snappy(FadeInRight)} exiting={FadeOutLeft.duration(DURATION.quick)} style={styles.step}>
               <Title>Onde você troca?</Title>
               <Muted>Usamos isso para achar matches perto de você. Ninguém vê seu endereço.</Muted>
               <Field label="Cidade" value={city} onChangeText={setCity} />
               <Field label="Bairro (opcional)" value={neighborhood} onChangeText={setNeighborhood} placeholder="Ex.: Jardins" />
               <Field label="Loja onde você joga (opcional)" value={store} onChangeText={setStore} placeholder="Nome da loja" />
               {save.error && (
-                <Animated.Text entering={FadeInDown} style={{ color: colors.danger }}>
+                <Animated.Text entering={FadeInDown.duration(DURATION.quick)} style={{ color: colors.danger }}>
                   {save.error.message}
                 </Animated.Text>
               )}

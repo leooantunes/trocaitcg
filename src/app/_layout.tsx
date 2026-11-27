@@ -8,8 +8,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Button, EmptyState } from '../components/ui';
 import { AuthProvider, useAuth, useMyProfile } from '../lib/auth';
+import { DURATION } from '../lib/motion';
+import { registerForPush, useNotificationTaps } from '../lib/notifications';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -29,15 +32,37 @@ function RootNavigator() {
   const { session, loading } = useAuth();
   const profile = useMyProfile();
   const ready = !loading && (!session || !profile.isLoading);
+  const inApp = !!session && !!profile.data;
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
 
+  // Push: se a permissão já foi dada antes, registra este aparelho sem perguntar de novo.
+  // O pedido de permissão em si acontece em Mensagens/conversa, quando faz sentido.
+  useEffect(() => {
+    if (inApp) void registerForPush({ ask: false });
+  }, [inApp]);
+  useNotificationTaps(inApp);
+
   if (!ready) return null;
 
   const signedIn = !!session;
   const hasProfile = !!profile.data;
+
+  // Falha ao carregar o perfil (sem internet, servidor fora) não pode mandar para o
+  // onboarding: lá o usuário regravaria o perfil existente por cima.
+  if (signedIn && !hasProfile && profile.isError) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg, justifyContent: 'center', padding: 20 }}>
+        <EmptyState
+          title="Não consegui carregar seu perfil"
+          text="Confira sua conexão e tente de novo."
+          action={<Button label="Tentar de novo" loading={profile.isFetching} onPress={() => void profile.refetch()} />}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <Stack
@@ -45,6 +70,7 @@ function RootNavigator() {
         headerShown: false,
         contentStyle: { backgroundColor: colors.bg },
         animation: 'slide_from_right',
+        animationDuration: DURATION.screen,
       }}
     >
       <Stack.Protected guard={!signedIn}>

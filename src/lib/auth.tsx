@@ -1,6 +1,6 @@
 import type { Session } from '@supabase/supabase-js';
-import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { profileQuery } from './api';
 import { supabase } from './supabase';
 
@@ -13,14 +13,26 @@ const AuthContext = createContext<AuthState>({ session: null, loading: true });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ session: null, loading: true });
+  const qc = useQueryClient();
+  const lastUserId = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setState({ session: data.session, loading: false }));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) =>
-      setState({ session, loading: false }),
-    );
+    // As chaves de cache (lista, matches, trocas, mensagens) não levam o id do usuário.
+    // Ao sair ou trocar de conta, limpa tudo para não mostrar dados da conta anterior.
+    const apply = (session: Session | null) => {
+      const userId = session?.user.id ?? null;
+      if (lastUserId.current !== undefined && lastUserId.current !== userId) qc.clear();
+      lastUserId.current = userId;
+      setState({ session, loading: false });
+    };
+    // Se a sessão salva não puder ser lida, segue como deslogado em vez de travar na splash.
+    supabase.auth
+      .getSession()
+      .then(({ data }) => apply(data.session))
+      .catch(() => apply(null));
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => apply(session));
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [qc]);
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
 }

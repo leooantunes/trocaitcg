@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { SPRING } from '../lib/motion';
 import { colors, fonts, radius } from '../theme';
 
 interface Option<T extends string> {
@@ -21,7 +22,7 @@ export function Segmented<T extends string>({ options, value, onChange }: {
 
   const indicator = useAnimatedStyle(() => ({
     width: segment - 4,
-    transform: [{ translateX: withSpring(index * segment, { damping: 18, stiffness: 220 }) }],
+    transform: [{ translateX: withSpring(index * segment, SPRING) }],
   }));
 
   return (

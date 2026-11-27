@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View, type TextInputProps, type TextStyle } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { snappy } from '../lib/motion';
 import { colors, fonts, radius } from '../theme';
 import { Carto, type CartoMood } from './Carto';
 import { PressableScale } from './PressableScale';
@@ -69,7 +70,7 @@ export function EmptyState({ title, text, mood = 'thinking', action }: {
   action?: ReactNode;
 }) {
   return (
-    <Animated.View entering={FadeInDown.springify()} style={styles.empty}>
+    <Animated.View entering={snappy(FadeInDown)} style={styles.empty}>
       <Carto size={150} mood={mood} />
       <Text style={styles.emptyTitle}>{title}</Text>
       <Muted style={{ textAlign: 'center' }}>{text}</Muted>

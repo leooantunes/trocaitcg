@@ -20,8 +20,19 @@ import { Confetti } from '../../components/Confetti';
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
 import { Button, Muted } from '../../components/ui';
-import { keys, messagesQuery, tradeQuery, useSendMessage, useUpdateTradeStatus } from '../../lib/api';
+import { SafetySheet } from '../../components/SafetySheet';
+import {
+  keys,
+  messagesQuery,
+  myBlocksQuery,
+  tradeQuery,
+  useSendMessage,
+  useUnblockUser,
+  useUpdateTradeStatus,
+} from '../../lib/api';
 import { useUserId } from '../../lib/auth';
+import { DURATION, SPRING, snappy } from '../../lib/motion';
+import { registerForPush, setActiveTrade } from '../../lib/notifications';
 import { supabase } from '../../lib/supabase';
 import type { Message, TradeStatus } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
@@ -44,8 +55,17 @@ export default function TradeChat() {
   const [draft, setDraft] = useState('');
   const [place, setPlace] = useState('');
   const [askingPlace, setAskingPlace] = useState(false);
-  const [party, setParty] = useState(0);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const blocks = useQuery(myBlocksQuery());
+  const unblock = useUnblockUser();
   const listRef = useRef<FlatList<Message>>(null);
+
+  // Com a conversa aberta, notificações dela não viram banner; e é um bom momento para pedir permissão.
+  useEffect(() => {
+    setActiveTrade(id);
+    void registerForPush({ ask: true });
+    return () => setActiveTrade(null);
+  }, [id]);
 
   // Realtime: mensagens novas e mudanças de status chegam sozinhas.
   useEffect(() => {
@@ -71,22 +91,28 @@ export default function TradeChat() {
   const items = tradeData.data?.items ?? [];
   const other = trade ? (trade.proposer_id === me ? trade.receiver : trade.proposer) : null;
   const stage = trade ? STEPS.findIndex((s) => s.status === trade.status) : -1;
-
-  useEffect(() => {
-    if (trade?.status === 'completed') setParty((p) => p + 1);
-  }, [trade?.status]);
+  const iBlocked = !!other && (blocks.data ?? []).includes(other.id);
 
   function changeStatus(status: TradeStatus, meeting_place?: string) {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    update.mutate({ status, meeting_place });
-    setAskingPlace(false);
+    update.mutate(
+      { status, meeting_place },
+      {
+        onSuccess: () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          setAskingPlace(false);
+        },
+        onError: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {}),
+      },
+    );
   }
 
   function submit() {
     const body = draft.trim();
     if (!body) return;
     setDraft('');
-    send.mutate(body);
+    send.reset();
+    // Se o envio falhar, devolve o texto ao campo para não perder a mensagem.
+    send.mutate(body, { onError: () => setDraft((current) => current || body) });
   }
 
   const iReceive = items.filter((i) => i.to_user === me);
@@ -97,6 +123,13 @@ export default function TradeChat() {
       <BackBar
         title={other?.display_name ?? 'Troca'}
         subtitle={trade ? `Troca ${iReceive.length} × ${iGive.length}${other?.neighborhood ? ` · ${other.neighborhood}` : ''}` : undefined}
+        right={
+          other ? (
+            <PressableScale accessibilityLabel={`Bloquear ou denunciar ${other.display_name}`} onPress={() => setSafetyOpen(true)} style={styles.more}>
+              <Icon name="more" />
+            </PressableScale>
+          ) : null
+        }
       />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={8}>
@@ -108,7 +141,7 @@ export default function TradeChat() {
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           ListHeaderComponent={
             trade ? (
-              <Animated.View entering={FadeInDown.springify()} style={styles.status}>
+              <Animated.View entering={snappy(FadeInDown)} style={styles.status}>
                 <Text style={styles.statusTitle}>
                   {trade.status === 'cancelled' ? 'Troca cancelada' : 'Status da troca'}
                 </Text>
@@ -120,6 +153,7 @@ export default function TradeChat() {
                   </View>
                 )}
                 <View style={styles.items}>
+                  {iReceive.length === 0 && <Muted>a combinar</Muted>}
                   {iReceive.map((i) => (
                     <CardThumb key={i.id} card={i.card} width={30} />
                   ))}
@@ -127,8 +161,10 @@ export default function TradeChat() {
                   {iGive.map((i) => (
                     <CardThumb key={i.id} card={i.card} width={30} />
                   ))}
+                  {iGive.length === 0 && <Muted>a combinar</Muted>}
                 </View>
                 {trade.meeting_place ? <Muted>Encontro: {trade.meeting_place}</Muted> : null}
+                {update.error && <Text style={styles.error}>Não deu para atualizar a troca: {update.error.message}</Text>}
                 <Actions
                   status={trade.status}
                   isReceiver={trade.receiver_id === me}
@@ -137,7 +173,7 @@ export default function TradeChat() {
                   onAskPlace={() => setAskingPlace(true)}
                 />
                 {askingPlace && (
-                  <Animated.View entering={FadeInDown} style={{ gap: 8 }}>
+                  <Animated.View entering={FadeInDown.duration(DURATION.quick)} style={{ gap: 8 }}>
                     <TextInput
                       value={place}
                       onChangeText={setPlace}
@@ -156,10 +192,23 @@ export default function TradeChat() {
           renderItem={({ item }) => <Bubble message={item} mine={item.sender_id === me} />}
         />
 
+        {send.error && !iBlocked && <Text style={[styles.error, { paddingHorizontal: 20 }]}>Mensagem não enviada. Toque em enviar para tentar de novo.</Text>}
+        {iBlocked && other ? (
+          <View style={styles.blocked}>
+            <Muted style={{ flex: 1 }}>Você bloqueou {other.display_name}. Vocês não podem trocar mensagens.</Muted>
+            <Button
+              variant="secondary"
+              label="Desbloquear"
+              loading={unblock.isPending}
+              onPress={() => unblock.mutate(other.id)}
+            />
+          </View>
+        ) : (
         <View style={styles.composer}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
+            maxLength={1000}
             placeholder="Escreva uma mensagem"
             placeholderTextColor={colors.textFaint}
             accessibilityLabel="Mensagem"
@@ -171,16 +220,25 @@ export default function TradeChat() {
             <Icon name="send" size={20} color={colors.receiveInk} strokeWidth={2.4} />
           </PressableScale>
         </View>
+        )}
       </KeyboardAvoidingView>
 
-      {party > 0 && <Confetti key={party} />}
+      {trade?.status === 'completed' && <Confetti />}
+      {other && (
+        <SafetySheet
+          visible={safetyOpen}
+          user={{ id: other.id, name: other.display_name }}
+          tradeId={id}
+          onClose={() => setSafetyOpen(false)}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
 function Step({ label, done, index }: { label: string; done: boolean; index: number }) {
   const fill = useAnimatedStyle(() => ({
-    width: withDelay(index * 120, withSpring(done ? '100%' : '0%', { damping: 18 })),
+    width: withDelay(index * 60, withSpring(done ? '100%' : '0%', SPRING)),
   }));
   return (
     <View style={{ flex: 1, gap: 6 }}>
@@ -222,15 +280,15 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
   const pending = message.id.startsWith('temp-');
   if (system) {
     return (
-      <Animated.View entering={FadeIn.duration(400)} layout={LinearTransition} style={styles.systemWrap}>
+      <Animated.View entering={FadeIn.duration(DURATION.base)} layout={LinearTransition.duration(DURATION.base)} style={styles.systemWrap}>
         <Text style={styles.system}>{message.body}</Text>
       </Animated.View>
     );
   }
   return (
     <Animated.View
-      entering={(mine ? FadeInRight : FadeInLeft).springify().damping(16)}
-      layout={LinearTransition.springify()}
+      entering={snappy(mine ? FadeInRight : FadeInLeft)}
+      layout={snappy(LinearTransition)}
       style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}
     >
       <View style={[styles.bubble, mine ? styles.mine : styles.theirs, pending && { opacity: 0.6 }]}>
@@ -242,6 +300,17 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  error: { fontFamily: fonts.body, fontSize: 13, color: colors.danger },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  blocked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   status: {
     backgroundColor: colors.surface,
     borderRadius: 16,

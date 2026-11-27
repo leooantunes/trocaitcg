@@ -35,6 +35,7 @@ export const keys = {
   trades: ['trades'] as const,
   trade: (id: string) => ['trade', id] as const,
   messages: (tradeId: string) => ['messages', tradeId] as const,
+  blocks: ['blocks'] as const,
 };
 
 // ---------- Queries ----------
@@ -104,17 +105,16 @@ export const tradeQuery = (id: string) =>
   queryOptions({
     queryKey: keys.trade(id),
     queryFn: async () => {
-      const trade = unwrap<Trade>(
-        await supabase.from('trades').select(tradeSelect).eq('id', id).single<Trade>(),
-      );
-      const items = unwrap<TradeItem[]>(
-        await supabase
+      // As duas buscas não dependem uma da outra: em paralelo, a tela abre em uma ida ao servidor.
+      const [tradeRes, itemsRes] = await Promise.all([
+        supabase.from('trades').select(tradeSelect).eq('id', id).single<Trade>(),
+        supabase
           .from('trade_items')
           .select('id, from_user, to_user, card:cards(id, name, set_name, types, image_url)')
           .eq('trade_id', id)
           .returns<TradeItem[]>(),
-      );
-      return { trade, items };
+      ]);
+      return { trade: unwrap<Trade>(tradeRes), items: unwrap<TradeItem[]>(itemsRes) };
     },
   });
 
@@ -243,7 +243,77 @@ export function useSendMessage(tradeId: string) {
   });
 }
 
+// ---------- Segurança entre usuários e conta (exigências da App Store) ----------
+
+/** Ids das pessoas que eu bloqueei. */
+export const myBlocksQuery = () =>
+  queryOptions({
+    queryKey: keys.blocks,
+    queryFn: async () => {
+      const rows = unwrap<{ blocked_id: string }[]>(await supabase.from('blocks').select('blocked_id'));
+      return rows.map((r) => r.blocked_id);
+    },
+  });
+
+function invalidateAfterBlock(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: keys.blocks });
+  qc.invalidateQueries({ queryKey: ['matches'] });
+  qc.invalidateQueries({ queryKey: keys.trades });
+}
+
+export function useBlockUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (blockedId: string) => {
+      const blocker_id = await currentUserId();
+      const { error } = await supabase.from('blocks').insert({ blocker_id, blocked_id: blockedId });
+      // Já bloqueado (chave duplicada) não é erro para quem usa o app.
+      if (error && error.code !== '23505') throw new Error(error.message);
+    },
+    onSuccess: () => invalidateAfterBlock(qc),
+  });
+}
+
+export function useUnblockUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (blockedId: string) =>
+      unwrap(await supabase.from('blocks').delete().eq('blocked_id', blockedId)),
+    onSuccess: () => invalidateAfterBlock(qc),
+  });
+}
+
+export type ReportReason = 'ofensivo' | 'golpe' | 'spam' | 'improprio' | 'outro';
+
+/** Registra a denúncia e já bloqueia a pessoa. */
+export function useReportUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { reportedId: string; reason: ReportReason; details?: string; tradeId?: string }) =>
+      unwrap(
+        await supabase.rpc('report_user', {
+          p_reported: input.reportedId,
+          p_reason: input.reason,
+          p_details: input.details ?? null,
+          p_trade: input.tradeId ?? null,
+        }),
+      ),
+    onSuccess: () => invalidateAfterBlock(qc),
+  });
+}
+
+/** Apaga a conta e tudo ligado a ela no servidor, depois encerra a sessão neste aparelho. */
+export function useDeleteAccount() {
+  return useMutation({
+    mutationFn: async () => {
+      unwrap(await supabase.rpc('delete_my_account'));
+      // O login já não existe no servidor; só limpa a sessão local (o cache é limpo pelo AuthProvider).
+      await supabase.auth.signOut({ scope: 'local' });
+    },
+  });
+}
+
 /** Imagem pequena do TCGdex. */
-export function cardImage(card: Pick<Card, 'image_url'>) {
-  return card.image_url ? `${card.image_url}/low.webp` : null;
+export function cardImage(card: Pick<Card, 'image_url'>, quality: 'low' | 'high' = 'low') {
+  return card.image_url ? `${card.image_url}/${quality}.webp` : null;
 }

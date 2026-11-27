@@ -6,12 +6,14 @@ import { Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from '
 import Animated, { FadeIn, LinearTransition, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardThumb } from '../../components/CardThumb';
+import { CardZoom } from '../../components/CardZoom';
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
 import { Segmented } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
 import { Button, Chip, EmptyState, Muted, Title } from '../../components/ui';
 import { myListQuery, useRemoveFromList } from '../../lib/api';
+import { DURATION, snappy, stagger } from '../../lib/motion';
 import type { ListKind, UserCard } from '../../lib/types';
 import { colors, fonts } from '../../theme';
 
@@ -26,12 +28,21 @@ export default function MinhaLista() {
   const remove = useRemoveFromList(kind);
   const { width } = useWindowDimensions();
   const cardWidth = (width - PADDING * 2 - GAP * 2) / 3;
+  const [zoomed, setZoomed] = useState<UserCard | null>(null);
 
   function confirmRemove(item: UserCard) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     Alert.alert('Remover carta', `Tirar ${item.card.name} da lista?`, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Remover', style: 'destructive', onPress: () => remove.mutate(item.id) },
+      {
+        text: 'Remover',
+        style: 'destructive',
+        // A carta volta sozinha à lista se der erro; avisa para não parecer que sumiu e voltou sem motivo.
+        onPress: () =>
+          remove.mutate(item.id, {
+            onError: () => Alert.alert('Não deu para remover', 'Confira sua conexão e tente de novo.'),
+          }),
+      },
     ]);
   }
 
@@ -47,11 +58,11 @@ export default function MinhaLista() {
             { value: 'want', label: `Procuro · ${want.data?.length ?? 0}` },
           ]}
         />
-        <Animated.View key={kind} entering={FadeIn}>
+        <Animated.View key={kind} entering={FadeIn.duration(DURATION.quick)}>
           <Muted>
             {kind === 'have'
-              ? 'Cartas que você topa trocar. Segure uma carta para remover.'
-              : 'Cartas que você procura, com a condição e o idioma que aceita.'}
+              ? 'Cartas que você topa trocar. Toque para ampliar, segure para remover.'
+              : 'Cartas que você procura, com a condição e o idioma que aceita. Toque para ampliar.'}
           </Muted>
         </Animated.View>
       </View>
@@ -64,18 +75,19 @@ export default function MinhaLista() {
             ))}
           </View>
         ) : current.data?.length ? (
-          <Animated.View key={kind} style={styles.grid} layout={LinearTransition.springify()}>
+          <Animated.View key={kind} style={styles.grid} layout={snappy(LinearTransition)}>
             {current.data.map((item, i) => (
               <Animated.View
                 key={item.id}
-                entering={ZoomIn.delay(i * 50).springify().damping(13)}
-                exiting={ZoomOut.springify()}
-                layout={LinearTransition.springify()}
+                entering={snappy(ZoomIn.delay(stagger(i, 25)))}
+                exiting={ZoomOut.duration(DURATION.quick)}
+                layout={snappy(LinearTransition)}
                 style={{ width: cardWidth }}
               >
                 <PressableScale
+                  onPress={() => setZoomed(item)}
                   onLongPress={() => confirmRemove(item)}
-                  accessibilityLabel={`${item.card.name}, segure para remover`}
+                  accessibilityLabel={`${item.card.name}. Toque para ampliar, segure para remover`}
                   style={{ gap: 6 }}
                 >
                   <View>
@@ -95,6 +107,12 @@ export default function MinhaLista() {
               </Animated.View>
             ))}
           </Animated.View>
+        ) : current.isError ? (
+          <EmptyState
+            title="Não consegui carregar sua lista"
+            text="Confira sua conexão e tente de novo."
+            action={<Button label="Tentar de novo" variant="secondary" onPress={() => void current.refetch()} />}
+          />
         ) : (
           <EmptyState
             title={kind === 'have' ? 'Nenhuma repetida ainda' : 'Sua lista de procura está vazia'}
@@ -114,6 +132,16 @@ export default function MinhaLista() {
           onPress={() => router.push({ pathname: '/adicionar', params: { kind } })}
         />
       </View>
+
+      <CardZoom card={zoomed?.card ?? null} onClose={() => setZoomed(null)}>
+        {zoomed && (
+          <View style={styles.tags}>
+            {zoomed.kind === 'have' && <Chip label={`×${zoomed.quantity}`} />}
+            <Chip label={zoomed.kind === 'want' ? `${zoomed.condition}+` : zoomed.condition} />
+            <Chip label={zoomed.language} />
+          </View>
+        )}
+      </CardZoom>
     </SafeAreaView>
   );
 }

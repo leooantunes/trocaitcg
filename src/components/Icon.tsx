@@ -14,7 +14,8 @@ export type IconName =
   | 'check'
   | 'store'
   | 'trash'
-  | 'logout';
+  | 'logout'
+  | 'more';
 
 export function Icon({ name, size = 22, color = '#F2F1EC', strokeWidth = 2 }: {
   name: IconName;
@@ -59,6 +60,13 @@ export function Icon({ name, size = 22, color = '#F2F1EC', strokeWidth = 2 }: {
       {name === 'store' && <Path {...p} d="M3 10l9-6 9 6v10H3zM9 20v-6h6v6" />}
       {name === 'trash' && <Path {...p} d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />}
       {name === 'logout' && <Path {...p} d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11" />}
+      {name === 'more' && (
+        <>
+          <Circle cx={5} cy={12} r={1.8} fill={color} />
+          <Circle cx={12} cy={12} r={1.8} fill={color} />
+          <Circle cx={19} cy={12} r={1.8} fill={color} />
+        </>
+      )}
     </Svg>
   );
 }

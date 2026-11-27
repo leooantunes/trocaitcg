@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
@@ -19,8 +19,10 @@ import { Confetti } from '../../components/Confetti';
 import { Icon } from '../../components/Icon';
 import { PressableScale } from '../../components/PressableScale';
 import { BackBar } from '../../components/BackBar';
+import { SafetySheet } from '../../components/SafetySheet';
 import { Button, EmptyState, Muted } from '../../components/ui';
 import { matchesQuery, useCreateTrade } from '../../lib/api';
+import { DURATION, SPRING, snappy } from '../../lib/motion';
 import type { Card, Match } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
 
@@ -41,7 +43,16 @@ export default function MatchDetail() {
 
   const [off, setOff] = useState<Record<string, boolean>>({});
   const create = useCreateTrade();
-  const [celebrating, setCelebrating] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  /** Id da troca criada; enquanto existe, a celebração aparece e depois abre a conversa. */
+  const [celebrating, setCelebrating] = useState<string | null>(null);
+
+  // Timer preso ao ciclo de vida: se a pessoa sair antes, não é arrastada para a conversa depois.
+  useEffect(() => {
+    if (!celebrating) return;
+    const id = setTimeout(() => router.replace({ pathname: '/trade/[id]', params: { id: celebrating } }), 1100);
+    return () => clearTimeout(id);
+  }, [celebrating]);
 
   if (!match) {
     return (
@@ -65,8 +76,7 @@ export default function MatchDetail() {
         give: give.map((c) => c.id),
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      setCelebrating(true);
-      setTimeout(() => router.replace({ pathname: '/trade/[id]', params: { id: tradeId } }), 1800);
+      setCelebrating(tradeId);
     } catch {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     }
@@ -76,7 +86,7 @@ export default function MatchDetail() {
     <SafeAreaView style={styles.screen}>
       <BackBar title={`Match com ${firstName}`} />
       <ScrollView contentContainerStyle={styles.content}>
-        <Animated.View entering={FadeInDown.springify()} style={styles.profile}>
+        <Animated.View entering={snappy(FadeInDown)} style={styles.profile}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{match.display_name.slice(0, 2).toUpperCase()}</Text>
           </View>
@@ -86,19 +96,25 @@ export default function MatchDetail() {
           </View>
         </Animated.View>
 
-        <Section title="Você recebe" color={colors.receive} delay={100}>
+        <Section title="Buscando" color={colors.receive} delay={50}>
           {match.get_cards.map((c, i) => (
             <ToggleCard key={c.id} card={c} index={i} accent={colors.receive} on={!off[`g-${c.id}`]} onToggle={() => setOff((o) => ({ ...o, [`g-${c.id}`]: !o[`g-${c.id}`] }))} />
           ))}
         </Section>
 
-        <Section title="Você dá" color={colors.give} delay={250}>
+        <Section title="Passando" color={match.give_cards.length ? colors.give : colors.textMuted} delay={120}>
+          {match.give_cards.length === 0 && (
+            <Muted>
+              {firstName} não procura nenhuma das suas repetidas. Você pode mandar a proposta mesmo assim e combinar a
+              compra na conversa.
+            </Muted>
+          )}
           {match.give_cards.map((c, i) => (
             <ToggleCard key={c.id} card={c} index={i} accent={colors.give} on={!off[`d-${c.id}`]} onToggle={() => setOff((o) => ({ ...o, [`d-${c.id}`]: !o[`d-${c.id}`] }))} />
           ))}
         </Section>
 
-        <Animated.View entering={FadeInUp.delay(400)} style={styles.balance}>
+        <Animated.View entering={FadeInUp.duration(DURATION.base).delay(200)} style={styles.balance}>
           <Muted>Equilíbrio</Muted>
           <BalanceBar left={get.length} right={give.length} />
           <Text style={styles.balanceText}>
@@ -107,7 +123,7 @@ export default function MatchDetail() {
         </Animated.View>
 
         {match.store ? (
-          <Animated.View entering={FadeInUp.delay(500)} style={styles.place}>
+          <Animated.View entering={FadeInUp.duration(DURATION.base).delay(250)} style={styles.place}>
             <Icon name="store" color={colors.receive} />
             <View style={{ flex: 1 }}>
               <Text style={styles.placeTitle}>Ponto sugerido: {match.store}</Text>
@@ -117,22 +133,31 @@ export default function MatchDetail() {
         ) : null}
 
         {create.error && <Text style={{ color: colors.danger }}>{create.error.message}</Text>}
+
+        <Button variant="ghost" label={`Bloquear ou denunciar ${firstName}`} onPress={() => setSafetyOpen(true)} />
       </ScrollView>
 
       <View style={styles.footer}>
         <Button
           label="Propor troca"
           loading={create.isPending}
-          disabled={get.length === 0 || give.length === 0}
+          disabled={get.length === 0}
           onPress={propose}
         />
       </View>
 
+      <SafetySheet
+        visible={safetyOpen}
+        user={{ id: match.user_id, name: match.display_name }}
+        onClose={() => setSafetyOpen(false)}
+        onDone={() => router.back()}
+      />
+
       {celebrating && (
-        <Animated.View entering={FadeIn} style={styles.celebration}>
+        <Animated.View entering={FadeIn.duration(DURATION.quick)} style={styles.celebration}>
           <Confetti />
           <Carto size={200} mood="celebrate" />
-          <Animated.Text entering={ZoomIn.delay(200).springify()} style={styles.celebrationText}>
+          <Animated.Text entering={snappy(ZoomIn.delay(100))} style={styles.celebrationText}>
             Proposta enviada!
           </Animated.Text>
           <Muted>Vou avisar quando {firstName} responder.</Muted>
@@ -144,7 +169,7 @@ export default function MatchDetail() {
 
 function Section({ title, color, delay, children }: { title: string; color: string; delay: number; children: React.ReactNode }) {
   return (
-    <Animated.View entering={FadeInDown.delay(delay).springify()} style={{ gap: 10 }}>
+    <Animated.View entering={snappy(FadeInDown.delay(delay))} style={{ gap: 10 }}>
       <Text style={[styles.sectionTitle, { color }]}>{title.toUpperCase()}</Text>
       {children}
     </Animated.View>
@@ -159,9 +184,9 @@ function ToggleCard({ card, on, onToggle, accent, index }: {
   index: number;
 }) {
   const style = useAnimatedStyle(() => ({
-    opacity: withTiming(on ? 1 : 0.5),
-    borderColor: withTiming(on ? accent : colors.border),
-    transform: [{ translateX: withSpring(on ? 0 : 6) }],
+    opacity: withTiming(on ? 1 : 0.5, { duration: DURATION.quick }),
+    borderColor: withTiming(on ? accent : colors.border, { duration: DURATION.quick }),
+    transform: [{ translateX: withSpring(on ? 0 : 6, SPRING) }],
   }));
   return (
     <PressableScale onPress={onToggle} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
@@ -173,7 +198,7 @@ function ToggleCard({ card, on, onToggle, accent, index }: {
         </View>
         <View style={[styles.check, on ? { backgroundColor: accent, borderColor: accent } : null]}>
           {on && (
-            <Animated.View entering={ZoomIn.springify()}>
+            <Animated.View entering={snappy(ZoomIn)}>
               <Icon name="check" size={16} color={colors.bg} strokeWidth={3} />
             </Animated.View>
           )}
@@ -186,8 +211,8 @@ function ToggleCard({ card, on, onToggle, accent, index }: {
 /** Barra verde × laranja que se ajusta conforme você marca as cartas. */
 function BalanceBar({ left, right }: { left: number; right: number }) {
   const total = Math.max(1, left + right);
-  const leftStyle = useAnimatedStyle(() => ({ flex: withSpring(left / total) }));
-  const rightStyle = useAnimatedStyle(() => ({ flex: withSpring(right / total) }));
+  const leftStyle = useAnimatedStyle(() => ({ flex: withSpring(left / total, SPRING) }));
+  const rightStyle = useAnimatedStyle(() => ({ flex: withSpring(right / total, SPRING) }));
   return (
     <View style={styles.bar}>
       <Animated.View style={[{ backgroundColor: colors.receive }, leftStyle]} />

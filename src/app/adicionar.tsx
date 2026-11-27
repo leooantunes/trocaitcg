@@ -11,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { PressableScale } from '../components/PressableScale';
 import { Button, Muted, Title } from '../components/ui';
 import { cardSearchQuery, useAddToList } from '../lib/api';
+import { DURATION, snappy, stagger } from '../lib/motion';
 import type { Card, CardCondition, ListKind } from '../lib/types';
 import { colors, fonts, radius } from '../theme';
 
@@ -40,17 +41,30 @@ export default function Adicionar() {
 
   async function save() {
     if (!selected) return;
-    await add.mutateAsync({ card_id: selected.id, kind, quantity, condition, language });
+    try {
+      await add.mutateAsync({ card_id: selected.id, kind, quantity, condition, language });
+    } catch {
+      // O erro já aparece na tela (add.error); aqui só evita a rejeição sem tratamento.
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      return;
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setDone(true);
-    setTimeout(() => router.back(), 900);
   }
+
+  // Fecha a tela depois da celebração. Com o timer preso ao ciclo de vida, se a pessoa
+  // fechar antes, o `router.back()` não roda depois e não volta uma tela a mais.
+  useEffect(() => {
+    if (!done) return;
+    const id = setTimeout(() => router.back(), 500);
+    return () => clearTimeout(id);
+  }, [done]);
 
   if (done) {
     return (
       <SafeAreaView style={[styles.screen, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
         <Carto size={170} mood="celebrate" />
-        <Animated.Text entering={FadeInUp.springify()} style={styles.doneText}>
+        <Animated.Text entering={snappy(FadeInUp)} style={styles.doneText}>
           {selected?.name} adicionada!
         </Animated.Text>
       </SafeAreaView>
@@ -89,13 +103,13 @@ export default function Adicionar() {
         contentContainerStyle={{ padding: 20, gap: 8 }}
         ListEmptyComponent={
           selected ? undefined : (
-            <Animated.View entering={FadeIn} style={{ alignItems: 'center', paddingTop: 24 }}>
+            <Animated.View entering={FadeIn.duration(DURATION.quick)} style={{ alignItems: 'center', paddingTop: 24 }}>
               <Muted>{q.length < 2 ? 'Digite pelo menos 2 letras.' : search.isFetching ? 'Procurando…' : 'Nenhuma carta encontrada.'}</Muted>
             </Animated.View>
           )
         }
         renderItem={({ item, index }) => (
-          <Animated.View entering={FadeInDown.delay(index * 30)} layout={LinearTransition}>
+          <Animated.View entering={FadeInDown.duration(DURATION.base).delay(stagger(index, 15))} layout={LinearTransition.duration(DURATION.base)}>
             <PressableScale onPress={() => setSelected(item)} style={styles.result} accessibilityRole="button">
               <CardThumb card={item} width={36} />
               <View style={{ flex: 1 }}>
@@ -109,7 +123,7 @@ export default function Adicionar() {
       />
 
       {selected && (
-        <Animated.View entering={FadeInUp.springify().damping(15)} exiting={FadeOutDown} style={styles.sheet}>
+        <Animated.View entering={snappy(FadeInUp)} exiting={FadeOutDown.duration(DURATION.quick)} style={styles.sheet}>
           <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
             <CardThumb card={selected} width={60} shine />
             <View style={{ flex: 1, gap: 2 }}>
@@ -124,7 +138,7 @@ export default function Adicionar() {
                 <PressableScale accessibilityLabel="Diminuir" style={styles.stepBtn} onPress={() => setQuantity(Math.max(1, quantity - 1))}>
                   <Text style={styles.stepText}>−</Text>
                 </PressableScale>
-                <Animated.Text key={quantity} entering={FadeInDown.springify()} style={styles.qty}>
+                <Animated.Text key={quantity} entering={FadeInDown.duration(DURATION.quick)} style={styles.qty}>
                   {quantity}
                 </Animated.Text>
                 <PressableScale accessibilityLabel="Aumentar" style={styles.stepBtn} onPress={() => setQuantity(Math.min(99, quantity + 1))}>

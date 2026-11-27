@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SPRING } from '../lib/motion';
 import { colors, fonts } from '../theme';
 import { Icon, type IconName } from './Icon';
 
@@ -17,7 +18,7 @@ const ICONS: Record<string, { icon: IconName; label: string }> = {
 function TabItem({ focused, name, onPress }: { focused: boolean; name: string; onPress: () => void }) {
   const bounce = useSharedValue(1);
   useEffect(() => {
-    if (focused) bounce.value = withSequence(withSpring(1.25, { damping: 6 }), withSpring(1));
+    if (focused) bounce.value = withSequence(withSpring(1.25, { damping: 10, stiffness: 500 }), withSpring(1, SPRING));
   }, [focused, bounce]);
   const iconStyle = useAnimatedStyle(() => ({ transform: [{ scale: bounce.value }] }));
   const meta = ICONS[name] ?? { icon: 'list' as IconName, label: name };
@@ -47,7 +48,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 
   const pill = useAnimatedStyle(() => ({
     width: tabWidth - 16,
-    transform: [{ translateX: withSpring(state.index * tabWidth + 8, { damping: 16, stiffness: 200 }) }],
+    transform: [{ translateX: withSpring(state.index * tabWidth + 8, SPRING) }],
   }));
 
   return (

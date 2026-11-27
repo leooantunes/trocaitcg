@@ -1,11 +1,36 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Carto } from '../components/Carto';
 import { Button, Field, Muted } from '../components/ui';
+import { PRIVACY_POLICY_URL } from '../lib/links';
+import { DURATION, snappy } from '../lib/motion';
 import { supabase } from '../lib/supabase';
 import { colors, fonts } from '../theme';
+
+/** Mensagens em português para os erros de login mais comuns (pelo código, não pelo texto). */
+function authErrorText(code: string | undefined, fallback: string) {
+  switch (code) {
+    case 'invalid_credentials':
+      return 'E-mail ou senha incorretos.';
+    case 'email_not_confirmed':
+      return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+    case 'user_already_exists':
+    case 'email_exists':
+      return 'Já existe uma conta com esse e-mail. Tente entrar.';
+    case 'weak_password':
+      return 'Senha fraca. Use pelo menos 6 caracteres.';
+    case 'email_address_invalid':
+    case 'validation_failed':
+      return 'Confira o e-mail digitado.';
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return 'Muitas tentativas. Espere um pouco e tente de novo.';
+    default:
+      return fallback;
+  }
+}
 
 export default function Login() {
   const [mode, setMode] = useState<'entrar' | 'criar'>('entrar');
@@ -21,7 +46,7 @@ export default function Login() {
     const { data, error } =
       mode === 'entrar' ? await supabase.auth.signInWithPassword(creds) : await supabase.auth.signUp(creds);
     setLoading(false);
-    if (error) return setMessage({ tone: 'error', text: error.message });
+    if (error) return setMessage({ tone: 'error', text: authErrorText(error.code, error.message) });
     if (mode === 'criar' && !data.session) {
       setMessage({ tone: 'info', text: 'Conta criada! Confirme pelo link que enviamos para o seu e-mail.' });
     }
@@ -31,18 +56,18 @@ export default function Login() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <Animated.View entering={FadeIn.duration(600)} style={{ alignItems: 'center' }}>
+          <Animated.View entering={FadeIn.duration(DURATION.slow)} style={{ alignItems: 'center' }}>
             <Carto size={190} mood="wave" />
           </Animated.View>
 
-          <Animated.View entering={FadeInDown.delay(150).springify()} style={{ alignItems: 'center', gap: 6 }}>
+          <Animated.View entering={snappy(FadeInDown.delay(80))} style={{ alignItems: 'center', gap: 6 }}>
             <Text style={styles.logo}>
               Trocaí<Text style={{ color: colors.receive }}>Tcg</Text>
             </Text>
             <Muted style={{ textAlign: 'center' }}>Troque suas repetidas com colecionadores perto de você.</Muted>
           </Animated.View>
 
-          <Animated.View entering={FadeInUp.delay(300).springify()} layout={LinearTransition.springify()} style={styles.form}>
+          <Animated.View entering={snappy(FadeInUp.delay(150))} layout={snappy(LinearTransition)} style={styles.form}>
             <Field
               label="E-mail"
               value={email}
@@ -62,7 +87,7 @@ export default function Login() {
             />
             {message && (
               <Animated.Text
-                entering={FadeInDown}
+                entering={FadeInDown.duration(DURATION.quick)}
                 style={[styles.message, { color: message.tone === 'error' ? colors.danger : colors.receive }]}
               >
                 {message.text}
@@ -82,6 +107,9 @@ export default function Login() {
                 setMessage(null);
               }}
             />
+            {PRIVACY_POLICY_URL ? (
+              <Button variant="ghost" label="Política de privacidade" onPress={() => void Linking.openURL(PRIVACY_POLICY_URL)} />
+            ) : null}
           </Animated.View>
           <View style={{ height: 24 }} />
         </ScrollView>

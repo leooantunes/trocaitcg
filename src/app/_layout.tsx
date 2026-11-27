@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Button, EmptyState } from '../components/ui';
 import { AuthProvider, useAuth, useMyProfile } from '../lib/auth';
@@ -73,14 +74,17 @@ function RootNavigator() {
         animationDuration: DURATION.screen,
       }}
     >
+      {/* Login, onboarding e abas trocam sem transição: com `fade`, as animações de entrada
+          (Reanimated `entering`) que montam durante a transição ficavam presas invisíveis no
+          Android — tela em branco ao sair da conta e cabeçalho sumido ao entrar. */}
       <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="login" options={{ animation: 'fade' }} />
+        <Stack.Screen name="login" options={{ animation: 'none' }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && !hasProfile}>
-        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="onboarding" options={{ animation: 'none' }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && hasProfile}>
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
         <Stack.Screen name="match/[userId]" />
         <Stack.Screen name="trade/[id]" />
         <Stack.Screen name="adicionar" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
@@ -107,6 +111,10 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <StatusBar style="light" />
+            {/* Com "reduzir movimento" ligado (Remover animações no Android), o Reanimated 4.7 pulava as
+                animações de entrada e deixava os elementos presos invisíveis. As entradas são curtas e
+                sempre rodam; os loops contínuos (Carto, brilho, pulso) param via useReducedMotion. */}
+            <ReducedMotionConfig mode={ReduceMotion.Never} />
             <RootNavigator />
           </AuthProvider>
         </QueryClientProvider>

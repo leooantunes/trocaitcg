@@ -9,6 +9,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
+  useReducedMotion,
   withSequence,
   withTiming,
   ZoomIn,
@@ -222,6 +223,7 @@ function ScopeChip({ label, active, onPress }: { label: string; active: boolean;
 function Hero({ count, city }: { count: number; city: string }) {
   const [shown, setShown] = useState(0);
   const pulse = useSharedValue(1);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     let n = 0;
@@ -230,9 +232,9 @@ function Hero({ count, city }: { count: number; city: string }) {
       setShown(Math.min(n, count));
       if (n >= count) clearInterval(id);
     }, Math.max(20, 250 / count));
-    pulse.value = withRepeat(withSequence(withTiming(1.015, { duration: 900 }), withTiming(1, { duration: 900 })), -1);
+    if (!reduceMotion) pulse.value = withRepeat(withSequence(withTiming(1.015, { duration: 900 }), withTiming(1, { duration: 900 })), -1);
     return () => clearInterval(id);
-  }, [count, pulse]);
+  }, [count, pulse, reduceMotion]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
   const people = shown === 1 ? 'pessoa' : 'pessoas';

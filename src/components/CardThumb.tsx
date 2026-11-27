@@ -7,6 +7,7 @@ import Animated, {
   useSharedValue,
   withDelay,
   withRepeat,
+  useReducedMotion,
   withTiming,
 } from 'react-native-reanimated';
 import { cardImage } from '../lib/api';
@@ -27,14 +28,15 @@ export function CardThumb({ card, width = 40, shine = false, shineDelay = 0 }: P
   const uri = cardImage(card);
   const [failed, setFailed] = useState(false);
   const sweep = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
-    if (!shine) return;
+    if (!shine || reduceMotion) return;
     sweep.value = withDelay(
       shineDelay,
       withRepeat(withTiming(1, { duration: 1800, easing: Easing.inOut(Easing.quad) }), -1),
     );
-  }, [shine, shineDelay, sweep]);
+  }, [shine, shineDelay, sweep, reduceMotion]);
 
   const shineStyle = useAnimatedStyle(() => ({
     transform: [

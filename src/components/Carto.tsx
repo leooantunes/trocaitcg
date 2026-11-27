@@ -7,6 +7,7 @@ import Animated, {
   useSharedValue,
   withDelay,
   withRepeat,
+  useReducedMotion,
   withSequence,
   withSpring,
   withTiming,
@@ -35,8 +36,11 @@ export function Carto({ size = 160, mood = 'idle' }: Props) {
   const arm = useSharedValue(0);
   const jump = useSharedValue(0);
   const smile = useSharedValue(mood === 'celebrate' ? 1 : 0);
+  // "Reduzir movimento" ligado: o Carto fica parado (sem flutuar, piscar ou acenar em loop).
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) return;
     float.value = withRepeat(
       withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.sin) }),
       -1,
@@ -50,11 +54,11 @@ export function Carto({ size = 160, mood = 'idle' }: Props) {
       -1,
     );
     blink.value = blinkLoop;
-  }, [float, blink]);
+  }, [float, blink, reduceMotion]);
 
   useEffect(() => {
     smile.value = withSpring(mood === 'celebrate' ? 1 : 0);
-    if (mood === 'wave' || mood === 'celebrate') {
+    if (!reduceMotion && (mood === 'wave' || mood === 'celebrate')) {
       arm.value = withRepeat(
         withSequence(withTiming(-28, { duration: 220 }), withTiming(10, { duration: 220 })),
         mood === 'celebrate' ? -1 : 4,
@@ -64,7 +68,7 @@ export function Carto({ size = 160, mood = 'idle' }: Props) {
     } else {
       arm.value = withSpring(0);
     }
-    if (mood === 'celebrate') {
+    if (!reduceMotion && mood === 'celebrate') {
       jump.value = withRepeat(
         withSequence(
           withTiming(-26, { duration: 260, easing: Easing.out(Easing.quad) }),
@@ -75,7 +79,7 @@ export function Carto({ size = 160, mood = 'idle' }: Props) {
     } else {
       jump.value = withSpring(0);
     }
-  }, [mood, arm, jump, smile]);
+  }, [mood, arm, jump, smile, reduceMotion]);
 
   const bodyStyle = useAnimatedStyle(() => ({
     transform: [

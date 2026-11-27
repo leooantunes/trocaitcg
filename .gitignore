@@ -41,3 +41,6 @@ yarn-error.*
 /android
 
 .env
+
+# QA local (contas, capturas, logs)
+.qa/

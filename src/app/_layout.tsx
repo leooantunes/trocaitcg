@@ -88,6 +88,10 @@ function RootNavigator() {
         <Stack.Screen name="match/[userId]" />
         <Stack.Screen name="trade/[id]" />
         <Stack.Screen name="adicionar" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="editar-perfil" />
+        <Stack.Screen name="lojas" />
+        <Stack.Screen name="contraproposta/[id]" />
+        <Stack.Screen name="usuario/[id]" />
       </Stack.Protected>
     </Stack>
   );

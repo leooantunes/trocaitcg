@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { useMemo, useState } from 'react';
+import { Alert, Image, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardThumb } from '../../components/CardThumb';
@@ -12,8 +13,10 @@ import { PressableScale } from '../../components/PressableScale';
 import { Segmented } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
 import { Button, Chip, EmptyState, Muted, Title } from '../../components/ui';
-import { myListQuery, useRemoveFromList } from '../../lib/api';
+import { matchesQuery, myListQuery, photoUrlsQuery, useRemoveFromList, useSetCardPhoto } from '../../lib/api';
+import { useMyProfile } from '../../lib/auth';
 import { DURATION, snappy, stagger } from '../../lib/motion';
+import { formatEur } from '../../lib/format';
 import type { ListKind, UserCard } from '../../lib/types';
 import { colors, fonts } from '../../theme';
 
@@ -29,6 +32,76 @@ export default function MinhaLista() {
   const { width } = useWindowDimensions();
   const cardWidth = (width - PADDING * 2 - GAP * 2) / 3;
   const [zoomed, setZoomed] = useState<UserCard | null>(null);
+  const profile = useMyProfile().data;
+  const setPhoto = useSetCardPhoto(kind);
+  const zoomedPhoto = useQuery(photoUrlsQuery(zoomed?.photo_path ? [zoomed.photo_path] : [])).data;
+
+  // Progresso da caçada: quantas cartas da procura têm alguém na cidade.
+  const cityMatches = useQuery(matchesQuery('city')).data;
+  const available = useMemo(() => {
+    const ids = new Set((cityMatches ?? []).flatMap((m) => m.get_cards.map((c) => c.id)));
+    return (want.data ?? []).filter((w) => ids.has(w.card_id)).length;
+  }, [cityMatches, want.data]);
+
+  async function pickPhoto(item: UserCard, source: 'camera' | 'library') {
+    setZoomed(null); // o seletor do sistema abre melhor sem o modal por cima
+    const perm =
+      source === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Sem permissão', source === 'camera' ? 'Libere a câmera nos ajustes para fotografar a carta.' : 'Libere o acesso às fotos nos ajustes.');
+      return;
+    }
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, allowsEditing: true, aspect: [5, 7] };
+    const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+    const asset = result.canceled ? null : result.assets[0];
+    if (!asset) return;
+    setPhoto.mutate(
+      { item, uri: asset.uri, mimeType: asset.mimeType },
+      {
+        onSuccess: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
+        onError: (e) => Alert.alert('Não deu para enviar a foto', e.message),
+      },
+    );
+  }
+
+  function photoMenu(item: UserCard) {
+    const buttons: { text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }[] = [
+      { text: 'Tirar foto', onPress: () => void pickPhoto(item, 'camera') },
+      { text: 'Escolher da galeria', onPress: () => void pickPhoto(item, 'library') },
+    ];
+    if (item.photo_path) {
+      buttons.push({
+        text: 'Remover foto',
+        style: 'destructive',
+        onPress: () => {
+          setZoomed(null);
+          setPhoto.mutate({ item, uri: null }, { onError: (e) => Alert.alert('Não deu para remover', e.message) });
+        },
+      });
+    }
+    buttons.push({ text: 'Cancelar', style: 'cancel' });
+    Alert.alert('Foto da sua carta', 'Uma foto da carta real mostra o estado dela para quem quer trocar com você.', buttons);
+  }
+
+  async function shareList() {
+    const line = (c: UserCard) =>
+      `• ${c.card.name} (${c.card.set_name})${c.kind === 'have' && c.quantity > 1 ? ` ×${c.quantity}` : ''} · ${c.condition}${c.kind === 'want' ? '+' : ''} · ${c.language}`;
+    const haveList = have.data ?? [];
+    const wantList = want.data ?? [];
+    const parts = [
+      `Minhas trocas de Pokémon TCG${profile?.city ? ` em ${profile.city}` : ''}${profile?.store ? ` (jogo na ${profile.store})` : ''}`,
+      haveList.length ? `\nTENHO REPETIDAS:\n${haveList.map(line).join('\n')}` : '',
+      wantList.length ? `\nPROCURO:\n${wantList.map(line).join('\n')}` : '',
+      '\nMe chama no TrocaíTcg para trocar!',
+    ];
+    try {
+      await Share.share({ message: parts.filter(Boolean).join('\n') });
+    } catch {
+      // A pessoa fechou o menu ou o sistema não tem para onde compartilhar.
+    }
+  }
 
   function confirmRemove(item: UserCard) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -49,7 +122,14 @@ export default function MinhaLista() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={styles.header}>
-        <Title>Minha lista</Title>
+        <View style={styles.titleRow}>
+          <Title>Minha lista</Title>
+          {(have.data?.length ?? 0) + (want.data?.length ?? 0) > 0 && (
+            <PressableScale accessibilityRole="button" accessibilityLabel="Compartilhar minha lista" onPress={() => void shareList()} style={styles.shareBtn}>
+              <Icon name="share" size={20} />
+            </PressableScale>
+          )}
+        </View>
         <Segmented
           value={kind}
           onChange={setKind}
@@ -64,6 +144,16 @@ export default function MinhaLista() {
               ? 'Cartas que você topa trocar. Toque para ampliar, segure para remover.'
               : 'Cartas que você procura, com a condição e o idioma que aceita. Toque para ampliar.'}
           </Muted>
+          {kind === 'want' && (want.data?.length ?? 0) > 0 && cityMatches && (
+            <View style={styles.progress}>
+              <View style={styles.progressTrack}>
+                <View style={[styles.progressFill, { width: `${Math.round((available / (want.data?.length || 1)) * 100)}%` }]} />
+              </View>
+              <Text style={styles.progressText}>
+                {available} de {want.data?.length} têm alguém em {profile?.city ?? 'sua cidade'}
+              </Text>
+            </View>
+          )}
         </Animated.View>
       </View>
 
@@ -95,6 +185,11 @@ export default function MinhaLista() {
                     <View style={styles.qty}>
                       <Text style={styles.qtyText}>{kind === 'have' ? `×${item.quantity}` : 'quero'}</Text>
                     </View>
+                    {item.photo_path ? (
+                      <View style={styles.hasPhoto} accessibilityLabel="Tem foto">
+                        <Icon name="camera" size={12} color={colors.text} />
+                      </View>
+                    ) : null}
                   </View>
                   <Text style={styles.cardName} numberOfLines={2}>
                     {item.card.name}
@@ -135,10 +230,26 @@ export default function MinhaLista() {
 
       <CardZoom card={zoomed?.card ?? null} onClose={() => setZoomed(null)}>
         {zoomed && (
-          <View style={styles.tags}>
-            {zoomed.kind === 'have' && <Chip label={`×${zoomed.quantity}`} />}
-            <Chip label={zoomed.kind === 'want' ? `${zoomed.condition}+` : zoomed.condition} />
-            <Chip label={zoomed.language} />
+          <View style={{ alignItems: 'center', gap: 10 }}>
+            <View style={styles.tags}>
+              {zoomed.kind === 'have' && <Chip label={`×${zoomed.quantity}`} />}
+              <Chip label={zoomed.kind === 'want' ? `${zoomed.condition}+` : zoomed.condition} />
+              <Chip label={zoomed.language} />
+              {typeof zoomed.card.price_eur === 'number' && <Chip label={`≈ ${formatEur(zoomed.card.price_eur)}`} />}
+            </View>
+            {zoomed.kind === 'have' && (
+              <View style={styles.photoRow}>
+                {zoomed.photo_path && zoomedPhoto?.[zoomed.photo_path] ? (
+                  <Image source={{ uri: zoomedPhoto[zoomed.photo_path] }} style={styles.photoThumb} accessibilityLabel="Sua foto da carta" />
+                ) : null}
+                <PressableScale accessibilityRole="button" onPress={() => photoMenu(zoomed)} style={styles.photoBtn}>
+                  <Icon name="camera" size={18} color={colors.receive} />
+                  <Text style={styles.photoBtnText}>
+                    {setPhoto.isPending ? 'Enviando…' : zoomed.photo_path ? 'Trocar foto' : 'Adicionar foto da carta'}
+                  </Text>
+                </PressableScale>
+              </View>
+            )}
           </View>
         )}
       </CardZoom>
@@ -148,6 +259,27 @@ export default function MinhaLista() {
 
 const styles = StyleSheet.create({
   header: { paddingHorizontal: PADDING, paddingTop: 16, paddingBottom: 14, gap: 14 },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  shareBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  progress: { gap: 6 },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3, backgroundColor: colors.receive },
+  progressText: { fontFamily: fonts.bodySemi, fontSize: 12, color: colors.textSoft },
+  hasPhoto: { position: 'absolute', top: 6, left: 6, backgroundColor: colors.bg, borderRadius: 99, padding: 4 },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  photoThumb: { width: 44, height: 60, borderRadius: 6 },
+  photoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 99,
+    borderWidth: 1,
+    borderColor: '#2E4A3C',
+    backgroundColor: colors.surface,
+  },
+  photoBtnText: { fontFamily: fonts.bodySemi, fontSize: 14, color: colors.receive },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   qty: {
     position: 'absolute',

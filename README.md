@@ -57,7 +57,8 @@ cd server
 cp .env.example .env        # preencha SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY
 npm install
 npm run sync                # todas as coleções (rápido, sem tipo/raridade)
-npm run sync:full           # inclui tipo e raridade (mais lento)
+npm run sync:full           # inclui tipo, raridade e preço (mais lento)
+npm run sync:prices         # só atualiza o preço de referência (Cardmarket, EUR); rode de tempos em tempos
 npm run sync -- sv          # só coleções cujo id começa com "sv"
 ```
 

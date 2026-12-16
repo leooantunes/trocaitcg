@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-na
 import Animated, { FadeInDown, FadeInRight, FadeOutLeft } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Carto } from '../components/Carto';
+import { StoreSuggestions } from '../components/StoreSuggestions';
 import { Button, Field, Muted, Title } from '../components/ui';
 import { useSaveProfile } from '../lib/api';
 import { DURATION, snappy } from '../lib/motion';
@@ -36,7 +37,8 @@ export default function Onboarding() {
               <Muted>Usamos isso para achar matches perto de você. Ninguém vê seu endereço.</Muted>
               <Field label="Cidade" value={city} onChangeText={setCity} />
               <Field label="Bairro (opcional)" value={neighborhood} onChangeText={setNeighborhood} placeholder="Ex.: Jardins" />
-              <Field label="Loja onde você joga (opcional)" value={store} onChangeText={setStore} placeholder="Nome da loja" />
+              <Field label="Loja onde você joga (opcional)" value={store} onChangeText={setStore} placeholder="Nome da loja" maxLength={60} />
+              <StoreSuggestions city={city} value={store} onPick={setStore} />
               {save.error && (
                 <Animated.Text entering={FadeInDown.duration(DURATION.quick)} style={{ color: colors.danger }}>
                   {save.error.message}

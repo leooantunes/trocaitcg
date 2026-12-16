@@ -10,7 +10,7 @@ import { Carto } from '../components/Carto';
 import { Icon } from '../components/Icon';
 import { PressableScale } from '../components/PressableScale';
 import { Button, Muted, Title } from '../components/ui';
-import { cardSearchQuery, useAddToList } from '../lib/api';
+import { cardSearchQuery, useAddManyToList, useAddToList } from '../lib/api';
 import { DURATION, snappy, stagger } from '../lib/motion';
 import type { Card, CardCondition, ListKind } from '../lib/types';
 import { colors, fonts, radius } from '../theme';
@@ -37,7 +37,34 @@ export default function Adicionar() {
   const [condition, setCondition] = useState<CardCondition>('NM');
   const [language, setLanguage] = useState('PT');
   const add = useAddToList();
+  const addMany = useAddManyToList();
   const [done, setDone] = useState(false);
+  // Modo "várias": marca cartas em buscas diferentes e adiciona todas de uma vez.
+  const [multi, setMulti] = useState(false);
+  const [picks, setPicks] = useState<Record<string, Card>>({});
+  const [reviewing, setReviewing] = useState(false);
+  const pickCount = Object.keys(picks).length;
+
+  function togglePick(card: Card) {
+    Haptics.selectionAsync().catch(() => {});
+    setPicks((cur) => {
+      const next = { ...cur };
+      if (next[card.id]) delete next[card.id];
+      else next[card.id] = card;
+      return next;
+    });
+  }
+
+  async function saveMany() {
+    try {
+      await addMany.mutateAsync({ card_ids: Object.keys(picks), kind, condition, language });
+    } catch {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      return;
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setDone(true);
+  }
 
   async function save() {
     if (!selected) return;
@@ -65,7 +92,7 @@ export default function Adicionar() {
       <SafeAreaView style={[styles.screen, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
         <Carto size={170} mood="celebrate" />
         <Animated.Text entering={snappy(FadeInUp)} style={styles.doneText}>
-          {selected?.name} adicionada!
+          {pickCount > 0 ? `${pickCount} cartas adicionadas!` : `${selected?.name} adicionada!`}
         </Animated.Text>
       </SafeAreaView>
     );
@@ -78,6 +105,18 @@ export default function Adicionar() {
         <PressableScale accessibilityLabel="Fechar" onPress={() => router.back()} style={styles.close}>
           <Text style={{ color: colors.text, fontSize: 20 }}>×</Text>
         </PressableScale>
+      </View>
+      <View style={styles.modeRow}>
+        <Pills
+          options={['Uma', 'Várias'] as const}
+          value={multi ? 'Várias' : 'Uma'}
+          onChange={(v) => {
+            setMulti(v === 'Várias');
+            setSelected(null);
+            setReviewing(false);
+          }}
+        />
+        <Muted style={{ flex: 1 }}>{multi ? 'Marque várias cartas, mesmo em buscas diferentes.' : 'Uma carta por vez, com quantidade.'}</Muted>
       </View>
 
       <View style={styles.search}>
@@ -100,7 +139,7 @@ export default function Adicionar() {
         data={selected ? [] : (search.data ?? [])}
         keyExtractor={(c) => c.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 20, gap: 8 }}
+        contentContainerStyle={{ padding: 20, gap: 8, paddingBottom: 120 }}
         ListEmptyComponent={
           selected ? undefined : (
             <Animated.View entering={FadeIn.duration(DURATION.quick)} style={{ alignItems: 'center', paddingTop: 24 }}>
@@ -110,17 +149,63 @@ export default function Adicionar() {
         }
         renderItem={({ item, index }) => (
           <Animated.View entering={FadeInDown.duration(DURATION.base).delay(stagger(index, 15))} layout={LinearTransition.duration(DURATION.base)}>
-            <PressableScale onPress={() => setSelected(item)} style={styles.result} accessibilityRole="button">
+            <PressableScale
+              onPress={() => (multi ? togglePick(item) : setSelected(item))}
+              style={[styles.result, multi && picks[item.id] ? styles.resultPicked : null]}
+              accessibilityRole={multi ? 'checkbox' : 'button'}
+              accessibilityState={multi ? { checked: !!picks[item.id] } : undefined}
+            >
               <CardThumb card={item} width={36} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.resultName}>{item.name}</Text>
                 <Muted>{item.set_name}</Muted>
               </View>
-              <Icon name="plus" size={20} color={colors.receive} />
+              {multi && picks[item.id] ? (
+                <View style={styles.pickedCheck}>
+                  <Icon name="check" size={16} color={colors.bg} strokeWidth={3} />
+                </View>
+              ) : (
+                <Icon name="plus" size={20} color={colors.receive} />
+              )}
             </PressableScale>
           </Animated.View>
         )}
       />
+
+      {multi && pickCount > 0 && !reviewing && (
+        <Animated.View entering={snappy(FadeInUp)} exiting={FadeOutDown.duration(DURATION.quick)} style={styles.bar}>
+          <Button label={`Revisar ${pickCount} ${pickCount === 1 ? 'carta' : 'cartas'}`} onPress={() => setReviewing(true)} />
+        </Animated.View>
+      )}
+
+      {multi && reviewing && (
+        <Animated.View entering={snappy(FadeInUp)} exiting={FadeOutDown.duration(DURATION.quick)} style={styles.sheet}>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            {Object.values(picks)
+              .slice(0, 8)
+              .map((c) => (
+                <CardThumb key={c.id} card={c} width={34} />
+              ))}
+            {pickCount > 8 && <Muted>+{pickCount - 8}</Muted>}
+          </View>
+          <Muted>{kind === 'have' ? 'Cada uma entra com quantidade 1; dá para ajustar depois adicionando de novo.' : 'Todas com a mesma condição e idioma.'}</Muted>
+          <Option label={kind === 'have' ? 'Condição' : 'Condição mínima'}>
+            <Pills options={CONDITIONS} value={condition} onChange={setCondition} />
+          </Option>
+          <Option label="Idioma">
+            <Pills options={LANGUAGES} value={language} onChange={setLanguage} />
+          </Option>
+          {addMany.error && <Text style={{ color: colors.danger }}>{addMany.error.message}</Text>}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button variant="secondary" label="Voltar" onPress={() => setReviewing(false)} />
+            </View>
+            <View style={{ flex: 2 }}>
+              <Button label={`Adicionar ${pickCount}`} loading={addMany.isPending} onPress={saveMany} />
+            </View>
+          </View>
+        </Animated.View>
+      )}
 
       {selected && (
         <Animated.View entering={snappy(FadeInUp)} exiting={FadeOutDown.duration(DURATION.quick)} style={styles.sheet}>
@@ -172,7 +257,7 @@ function Option({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function Pills<T extends string>({ options, value, onChange }: { options: T[]; value: T; onChange: (v: T) => void }) {
+function Pills<T extends string>({ options, value, onChange }: { options: readonly T[]; value: T; onChange: (v: T) => void }) {
   return (
     <View style={{ flexDirection: 'row', gap: 8 }}>
       {options.map((o) => {
@@ -218,6 +303,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   resultName: { fontFamily: fonts.bodySemi, fontSize: 15, color: colors.text },
+  resultPicked: { borderWidth: 1, borderColor: colors.receive },
+  pickedCheck: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.receive, alignItems: 'center', justifyContent: 'center' },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 12 },
+  bar: { position: 'absolute', left: 20, right: 20, bottom: 24 },
   sheet: {
     position: 'absolute',
     left: 0,

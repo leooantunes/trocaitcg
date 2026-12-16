@@ -9,7 +9,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { EmptyState, Muted, Title } from '../../components/ui';
 import { tradesQuery } from '../../lib/api';
 import { useUserId } from '../../lib/auth';
-import { registerForPush } from '../../lib/notifications';
+import { registerForPush, syncMeetingReminders } from '../../lib/notifications';
 import { snappy, stagger } from '../../lib/motion';
 import type { TradeStatus } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
@@ -30,6 +30,11 @@ export default function Mensagens() {
   useEffect(() => {
     void registerForPush({ ask: true });
   }, []);
+
+  // Lembretes de encontro de todas as trocas marcadas (1 h antes, notificação local).
+  useEffect(() => {
+    if (trades.data) void syncMeetingReminders(trades.data, me);
+  }, [trades.data, me]);
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -57,7 +62,9 @@ export default function Mensagens() {
         renderItem={({ item, index }) => {
           const other = item.proposer_id === me ? item.receiver : item.proposer;
           const status = STATUS[item.status];
-          const incoming = item.status === 'proposed' && item.receiver_id === me;
+          // Com contraproposta, a vez de responder pode ter voltado para quem propôs.
+          const incoming = item.status === 'proposed' && (item.responder_id ?? item.receiver_id) === me;
+          const countered = incoming && !!item.responder_id;
           return (
             <Animated.View entering={snappy(FadeInDown.delay(stagger(index, 30)))}>
               <PressableScale
@@ -70,7 +77,7 @@ export default function Mensagens() {
                 </View>
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={styles.name}>{other.display_name}</Text>
-                  <Muted>{incoming ? 'Nova proposta para você' : (other.neighborhood ?? '')}</Muted>
+                  <Muted>{countered ? 'Contraproposta para você' : incoming ? 'Nova proposta para você' : (other.neighborhood ?? '')}</Muted>
                 </View>
                 <View style={[styles.badge, { borderColor: status.color }]}>
                   <Text style={[styles.badgeText, { color: status.color }]}>{status.label}</Text>

@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Carto } from '../../components/Carto';
 import { Icon } from '../../components/Icon';
 import { Button, Muted, Title } from '../../components/ui';
-import { myListQuery, tradesQuery, useDeleteAccount } from '../../lib/api';
+import { myListQuery, reputationQuery, tradesQuery, useDeleteAccount } from '../../lib/api';
+import { RepBadge } from '../../components/RepBadge';
 import { useMyProfile } from '../../lib/auth';
 import { COMPANY_NAME, PRIVACY_POLICY_URL, SUPPORT_EMAIL } from '../../lib/links';
 import { unregisterPush } from '../../lib/notifications';
@@ -20,6 +22,7 @@ export default function Perfil() {
   const trades = useQuery(tradesQuery()).data ?? [];
   const completed = trades.filter((t) => t.status === 'completed').length;
   const deleteAccount = useDeleteAccount();
+  const rep = useQuery(reputationQuery(profile ? [profile.id] : [])).data?.[profile?.id ?? ''];
 
   // Exigência 5.1.1(v) da App Store: excluir a conta pelo próprio app. Duas confirmações,
   // porque apaga tudo de forma definitiva (listas, trocas e conversas).
@@ -55,6 +58,7 @@ export default function Perfil() {
         <Animated.View entering={snappy(FadeInDown)} style={styles.card}>
           <Carto size={120} mood="wave" />
           <Text style={styles.name}>{profile?.display_name}</Text>
+          <RepBadge rep={rep} showTags />
           <View style={styles.row}>
             <Icon name="pin" size={16} color={colors.textMuted} />
             <Muted>{[profile?.neighborhood, profile?.city].filter(Boolean).join(', ')}</Muted>
@@ -77,6 +81,20 @@ export default function Perfil() {
         </View>
 
         <Animated.View entering={FadeInDown.duration(DURATION.base).delay(200)} style={{ gap: 10 }}>
+          <Button
+            variant="secondary"
+            label="Editar perfil"
+            icon={<Icon name="edit" size={18} />}
+            onPress={() => router.push('/editar-perfil')}
+          />
+          {profile && (
+            <Button
+              variant="secondary"
+              label="Minhas avaliações"
+              icon={<Icon name="thumbUp" size={18} />}
+              onPress={() => router.push({ pathname: '/usuario/[id]', params: { id: profile.id } })}
+            />
+          )}
           <Button
             variant="secondary"
             label="Sair"

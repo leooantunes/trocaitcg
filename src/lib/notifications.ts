@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
+import type { Trade } from './types';
 
 /**
  * Notificações push de mensagens novas.
@@ -16,6 +17,8 @@ import { supabase } from './supabase';
  */
 
 const CHANNEL_ID = 'messages';
+const MATCH_CHANNEL_ID = 'matches';
+const REMINDER_CHANNEL_ID = 'reminders';
 
 /** Conversa aberta agora; notificações dela não aparecem como banner. */
 let activeTradeId: string | null = null;
@@ -58,6 +61,14 @@ export function registerForPush({ ask }: { ask: boolean }): Promise<void> {
         try {
           await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
             name: 'Mensagens e propostas',
+            importance: AndroidImportance.HIGH,
+          });
+          await Notifications.setNotificationChannelAsync(MATCH_CHANNEL_ID, {
+            name: 'Novos matches',
+            importance: AndroidImportance.DEFAULT,
+          });
+          await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
+            name: 'Lembretes de encontro',
             importance: AndroidImportance.HIGH,
           });
         } catch (e) {
@@ -104,9 +115,9 @@ export function useNotificationTaps(enabled: boolean) {
     if (!enabled || Platform.OS === 'web') return;
     function open(response: Notifications.NotificationResponse | null) {
       const url = response?.notification.request.content.data?.url;
-      // Só rotas de conversa: o conteúdo da notificação vem de fora do app.
-      if (typeof url === 'string' && /^\/trade\/[0-9a-f-]{36}$/.test(url)) {
-        router.push(url as `/trade/${string}`);
+      // Só rotas de conversa e de match: o conteúdo da notificação vem de fora do app.
+      if (typeof url === 'string' && /^\/(trade|match)\/[0-9a-f-]{36}$/.test(url)) {
+        router.push(url as `/trade/${string}` | `/match/${string}`);
         Notifications.clearLastNotificationResponse();
       }
     }
@@ -115,4 +126,60 @@ export function useNotificationTaps(enabled: boolean) {
     const sub = Notifications.addNotificationResponseReceivedListener(open);
     return () => sub.remove();
   }, [enabled]);
+}
+
+// ---------- Lembrete do encontro (notificação local, funciona também no Expo Go) ----------
+
+const REMINDER_PREFIX = 'meeting-';
+/** Quanto antes do encontro o lembrete toca. */
+const REMINDER_LEAD_MS = 60 * 60_000;
+
+/**
+ * Deixa agendado um lembrete 1 h antes de cada encontro marcado e apaga os de trocas
+ * que foram concluídas, canceladas ou remarcadas. Pode ser chamado várias vezes: é idempotente.
+ * Só agenda se a permissão de notificação já foi dada (não abre o diálogo).
+ */
+export async function syncMeetingReminders(trades: Trade[], myId: string | null) {
+  if (Platform.OS === 'web' || !myId) return;
+  try {
+    const { granted } = await Notifications.getPermissionsAsync();
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const existing = new Map(
+      scheduled
+        .filter((n) => n.identifier.startsWith(REMINDER_PREFIX))
+        .map((n) => [n.identifier, n.content.data?.meetingAt as string | undefined]),
+    );
+    const wanted = new Set<string>();
+
+    for (const t of trades) {
+      if (t.status !== 'scheduled' || !t.meeting_at) continue;
+      const fireAt = new Date(t.meeting_at).getTime() - REMINDER_LEAD_MS;
+      if (fireAt <= Date.now()) continue;
+      const id = REMINDER_PREFIX + t.id;
+      wanted.add(id);
+      if (existing.get(id) === t.meeting_at || !granted) continue;
+      const other = t.proposer_id === myId ? t.receiver : t.proposer;
+      const hour = new Date(t.meeting_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      await Notifications.scheduleNotificationAsync({
+        identifier: id,
+        content: {
+          title: 'Troca daqui a 1 hora',
+          body: `Encontro com ${other?.display_name ?? 'a outra pessoa'} às ${hour}${t.meeting_place ? ` em ${t.meeting_place}` : ''}.`,
+          data: { url: `/trade/${t.id}`, meetingAt: t.meeting_at },
+          sound: 'default',
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: fireAt,
+          ...(Platform.OS === 'android' ? { channelId: REMINDER_CHANNEL_ID } : {}),
+        },
+      });
+    }
+
+    for (const id of existing.keys()) {
+      if (!wanted.has(id)) await Notifications.cancelScheduledNotificationAsync(id);
+    }
+  } catch (e) {
+    if (__DEV__) console.warn('[lembrete] não agendado:', e instanceof Error ? e.message : e);
+  }
 }

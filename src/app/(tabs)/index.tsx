@@ -22,10 +22,12 @@ import { PressableScale } from '../../components/PressableScale';
 import { Segmented } from '../../components/Segmented';
 import { Skeleton } from '../../components/Skeleton';
 import { Button, EmptyState, Muted } from '../../components/ui';
-import { matchesQuery } from '../../lib/api';
+import { agendaQuery, matchesQuery, reputationQuery } from '../../lib/api';
+import { RepBadge } from '../../components/RepBadge';
+import { dayLabel, parseIsoDate } from '../../lib/format';
 import { DURATION, snappy, stagger } from '../../lib/motion';
 import { useMyProfile } from '../../lib/auth';
-import type { Match, MatchScope } from '../../lib/types';
+import type { Match, MatchScope, Reputation, StoreVisit } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
 
 export default function Matches() {
@@ -34,6 +36,14 @@ export default function Matches() {
   const matches = useQuery(matchesQuery(scope));
   const list = useMemo(() => matches.data ?? [], [matches.data]);
   const doubles = list.filter((m) => m.give_count > 0).length;
+  const reputation = useQuery(reputationQuery(list.map((m) => m.user_id))).data ?? {};
+  const agenda = useQuery(agendaQuery()).data;
+  // Próxima ida de cada pessoa a uma loja (a agenda já vem ordenada por data).
+  const nextVisit = useMemo(() => {
+    const out: Record<string, StoreVisit> = {};
+    for (const v of agenda ?? []) out[v.user_id] ??= v;
+    return out;
+  }, [agenda]);
 
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<MatchKind>('all');
@@ -64,6 +74,15 @@ export default function Matches() {
               {profile?.store ? (
                 <ScopeChip label="Na minha loja" active={scope === 'store'} onPress={() => setScope('store')} />
               ) : null}
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Agenda das lojas: quem vai estar em cada loja"
+                onPress={() => router.push('/lojas')}
+                style={[styles.chip, styles.agendaChip]}
+              >
+                <Icon name="calendar" size={16} color={colors.receive} />
+                <Text style={[styles.chipText, { color: colors.receive }]}>Agenda das lojas</Text>
+              </PressableScale>
             </View>
             {doubles > 0 && <Hero count={doubles} city={profile?.city ?? ''} />}
             {showFilters && (
@@ -87,7 +106,7 @@ export default function Matches() {
         ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
         renderItem={({ item, index }) => (
           <Animated.View entering={snappy(FadeInDown.delay(stagger(index, 40, 60)))} layout={snappy(LinearTransition)}>
-            <MatchCard match={item} />
+            <MatchCard match={item} rep={reputation[item.user_id]} visit={nextVisit[item.user_id]} />
           </Animated.View>
         )}
         ListEmptyComponent={
@@ -256,7 +275,7 @@ function Hero({ count, city }: { count: number; city: string }) {
   );
 }
 
-function MatchCard({ match }: { match: Match }) {
+function MatchCard({ match, rep, visit }: { match: Match; rep?: Reputation; visit?: StoreVisit }) {
   const initials = match.display_name
     .split(' ')
     .map((p) => p[0])
@@ -280,6 +299,7 @@ function MatchCard({ match }: { match: Match }) {
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={styles.name}>{match.display_name}</Text>
           {where ? <Muted>{where}</Muted> : null}
+          <RepBadge rep={rep} />
         </View>
         <View style={[styles.badge, oneSided && styles.badgeOneSided]}>
           <Text style={[styles.badgeText, oneSided && { color: colors.textSoft }]}>
@@ -287,6 +307,14 @@ function MatchCard({ match }: { match: Match }) {
           </Text>
         </View>
       </View>
+      {visit ? (
+        <View style={styles.visit}>
+          <Icon name="calendar" size={14} color={colors.receive} />
+          <Text style={styles.visitText} numberOfLines={1}>
+            Vai estar na {visit.store} · {dayLabel(parseIsoDate(visit.visit_date))}
+          </Text>
+        </View>
+      ) : null}
       <View style={styles.sides}>
         <Side title="Buscando" color={colors.receive} cards={match.get_cards} />
         <Side
@@ -355,6 +383,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipActive: { backgroundColor: colors.text, borderColor: colors.text },
+  agendaChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderColor: '#2E4A3C' },
+  visit: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
+  visitText: { flex: 1, fontFamily: fonts.bodySemi, fontSize: 12, color: colors.receive },
   chipText: { fontFamily: fonts.bodySemi, fontSize: 13 },
   hero: { backgroundColor: colors.receive, borderRadius: radius.lg, padding: 18, gap: 8 },
   heroKicker: { fontFamily: fonts.bodyBold, fontSize: 12, letterSpacing: 1, color: colors.receiveInk },

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -25,16 +25,20 @@ import {
   keys,
   messagesQuery,
   myBlocksQuery,
+  myReviewQuery,
   tradeQuery,
+  useReviewTrade,
   useSendMessage,
   useUnblockUser,
   useUpdateTradeStatus,
 } from '../../lib/api';
+import { TAG_LABELS } from '../../components/RepBadge';
+import { dayLabel, nextDays } from '../../lib/format';
 import { useUserId } from '../../lib/auth';
 import { DURATION, SPRING, snappy } from '../../lib/motion';
-import { registerForPush, setActiveTrade } from '../../lib/notifications';
+import { registerForPush, setActiveTrade, syncMeetingReminders } from '../../lib/notifications';
 import { supabase } from '../../lib/supabase';
-import type { Message, TradeStatus } from '../../lib/types';
+import type { Message, ReviewTag, TradeStatus } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
 
 const STEPS: { status: TradeStatus; label: string }[] = [
@@ -53,7 +57,6 @@ export default function TradeChat() {
   const send = useSendMessage(id);
   const update = useUpdateTradeStatus(id);
   const [draft, setDraft] = useState('');
-  const [place, setPlace] = useState('');
   const [askingPlace, setAskingPlace] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const blocks = useQuery(myBlocksQuery());
@@ -92,10 +95,19 @@ export default function TradeChat() {
   const other = trade ? (trade.proposer_id === me ? trade.receiver : trade.proposer) : null;
   const stage = trade ? STEPS.findIndex((s) => s.status === trade.status) : -1;
   const iBlocked = !!other && (blocks.data ?? []).includes(other.id);
+  const isResponder = !!trade && me === (trade.responder_id ?? trade.receiver_id);
+  // Hora de abertura da tela: suficiente para saber se o encontro já passou.
+  const [openedAt] = useState(() => Date.now());
+  const meetingPassed = !!trade?.meeting_at && new Date(trade.meeting_at).getTime() < openedAt;
 
-  function changeStatus(status: TradeStatus, meeting_place?: string) {
+  // Lembrete local 1 h antes do encontro (e cancela se a troca mudar).
+  useEffect(() => {
+    if (trade) void syncMeetingReminders([trade], me);
+  }, [trade, me]);
+
+  function changeStatus(status: TradeStatus, meeting?: { place: string; at: string | null }) {
     update.mutate(
-      { status, meeting_place },
+      { status, ...(meeting ? { meeting_place: meeting.place, meeting_at: meeting.at } : {}) },
       {
         onSuccess: () => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -163,29 +175,40 @@ export default function TradeChat() {
                   ))}
                   {iGive.length === 0 && <Muted>a combinar</Muted>}
                 </View>
-                {trade.meeting_place ? <Muted>Encontro: {trade.meeting_place}</Muted> : null}
+                {other && trade.status !== 'completed' && (
+                  <PressableScale
+                    accessibilityRole="button"
+                    onPress={() => router.push({ pathname: '/usuario/[id]', params: { id: other.id } })}
+                    style={styles.reviewsLink}
+                  >
+                    <Text style={styles.reviewsLinkText}>Ver avaliações de {other.display_name.split(' ')[0]} ›</Text>
+                  </PressableScale>
+                )}
+                {trade.meeting_place || trade.meeting_at ? (
+                  <Muted>
+                    Encontro: {[trade.meeting_place, trade.meeting_at ? formatMeeting(trade.meeting_at) : null].filter(Boolean).join(' · ')}
+                  </Muted>
+                ) : null}
+                {trade.status === 'scheduled' && meetingPassed && (
+                  <Text style={styles.passed}>O horário do encontro já passou. A troca rolou?</Text>
+                )}
                 {update.error && <Text style={styles.error}>Não deu para atualizar a troca: {update.error.message}</Text>}
                 <Actions
                   status={trade.status}
-                  isReceiver={trade.receiver_id === me}
+                  isResponder={isResponder}
+                  meetingPassed={meetingPassed}
                   loading={update.isPending}
                   onStatus={changeStatus}
                   onAskPlace={() => setAskingPlace(true)}
+                  onCounter={() => router.push({ pathname: '/contraproposta/[id]', params: { id } })}
                 />
                 {askingPlace && (
-                  <Animated.View entering={FadeInDown.duration(DURATION.quick)} style={{ gap: 8 }}>
-                    <TextInput
-                      value={place}
-                      onChangeText={setPlace}
-                      placeholder="Ex.: loja X, sábado 15h"
-                      placeholderTextColor={colors.textFaint}
-                      accessibilityLabel="Local e horário do encontro"
-                      style={styles.placeInput}
-                      autoFocus
-                    />
-                    <Button label="Confirmar encontro" disabled={!place.trim()} onPress={() => changeStatus('scheduled', place.trim())} />
-                  </Animated.View>
+                  <MeetingForm
+                    loading={update.isPending}
+                    onConfirm={(place, at) => changeStatus('scheduled', { place, at })}
+                  />
                 )}
+                {trade.status === 'completed' && other && <ReviewCard tradeId={id} name={other.display_name} />}
               </Animated.View>
             ) : undefined
           }
@@ -250,29 +273,212 @@ function Step({ label, done, index }: { label: string; done: boolean; index: num
   );
 }
 
-function Actions({ status, isReceiver, loading, onStatus, onAskPlace }: {
+function Actions({ status, isResponder, meetingPassed, loading, onStatus, onAskPlace, onCounter }: {
   status: TradeStatus;
-  isReceiver: boolean;
+  isResponder: boolean;
+  meetingPassed: boolean;
   loading: boolean;
   onStatus: (s: TradeStatus) => void;
   onAskPlace: () => void;
+  onCounter: () => void;
 }) {
-  if (status === 'proposed' && isReceiver) {
+  if (status === 'proposed' && isResponder) {
     return (
-      <View style={styles.actions}>
-        <View style={{ flex: 1 }}>
-          <Button variant="secondary" label="Recusar" onPress={() => onStatus('cancelled')} disabled={loading} />
+      <View style={{ gap: 10 }}>
+        <View style={styles.actions}>
+          <View style={{ flex: 1 }}>
+            <Button variant="secondary" label="Recusar" onPress={() => onStatus('cancelled')} disabled={loading} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label="Aceitar" onPress={() => onStatus('accepted')} loading={loading} />
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Button label="Aceitar" onPress={() => onStatus('accepted')} loading={loading} />
-        </View>
+        <Button variant="ghost" label="Mudar as cartas (contraproposta)" onPress={onCounter} disabled={loading} />
       </View>
     );
   }
   if (status === 'proposed') return <Muted>Aguardando a outra pessoa responder.</Muted>;
   if (status === 'accepted') return <Button label="Marcar encontro" onPress={onAskPlace} />;
-  if (status === 'scheduled') return <Button label="Troca feita!" onPress={() => onStatus('completed')} loading={loading} />;
+  if (status === 'scheduled') {
+    return (
+      <View style={{ gap: 10 }}>
+        <Button label="Troca feita!" onPress={() => onStatus('completed')} loading={loading} />
+        {meetingPassed && (
+          <Button variant="secondary" label="Não rolou (cancelar troca)" onPress={() => onStatus('cancelled')} disabled={loading} />
+        )}
+      </View>
+    );
+  }
   return null;
+}
+
+/** "sáb., 20/12 às 15:00" no fuso do aparelho. */
+function formatMeeting(iso: string) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `${dayLabel(d)} às ${time}`;
+}
+
+const TIMES = Array.from({ length: 27 }, (_, i) => {
+  const minutes = 8 * 60 + i * 30; // 08:00 até 21:00
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+});
+
+/** Local + dia + horário. O horário vira o lembrete de 1 h antes. */
+function MeetingForm({ loading, onConfirm }: { loading: boolean; onConfirm: (place: string, at: string | null) => void }) {
+  const days = useMemo(() => nextDays(14), []);
+  const [place, setPlace] = useState('');
+  const [day, setDay] = useState(0);
+  const [time, setTime] = useState<string | null>(null);
+  const [now] = useState(() => new Date());
+
+  function confirm() {
+    let at: string | null = null;
+    if (time) {
+      const d = new Date(days[day]);
+      const [h, m] = time.split(':').map(Number);
+      d.setHours(h, m, 0, 0);
+      at = d.toISOString();
+    }
+    onConfirm(place.trim(), at);
+  }
+
+  return (
+    <Animated.View entering={FadeInDown.duration(DURATION.quick)} style={{ gap: 10 }}>
+      <TextInput
+        value={place}
+        onChangeText={setPlace}
+        placeholder="Onde? Ex.: Loja X, praça de alimentação"
+        placeholderTextColor={colors.textFaint}
+        accessibilityLabel="Local do encontro"
+        style={styles.placeInput}
+        maxLength={120}
+        autoFocus
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} keyboardShouldPersistTaps="handled">
+        {days.map((d, i) => (
+          <Pill key={d.toISOString()} label={dayLabel(d)} active={i === day} onPress={() => setDay(i)} />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} keyboardShouldPersistTaps="handled">
+        {TIMES.filter((t) => {
+          if (day !== 0) return true;
+          const [h, m] = t.split(':').map(Number);
+          return h * 60 + m > now.getHours() * 60 + now.getMinutes();
+        }).map((t) => (
+          <Pill key={t} label={t} active={t === time} onPress={() => setTime(t === time ? null : t)} />
+        ))}
+      </ScrollView>
+      <Muted>{time ? 'Vou te lembrar 1 hora antes.' : 'Escolha um horário para receber um lembrete (opcional).'}</Muted>
+      <Button label="Confirmar encontro" disabled={!place.trim()} loading={loading} onPress={confirm} />
+    </Animated.View>
+  );
+}
+
+function Pill({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={[styles.pill, active && styles.pillActive]}
+    >
+      <Text style={[styles.pillText, active && { color: colors.bg }]}>{label}</Text>
+    </PressableScale>
+  );
+}
+
+const REVIEW_TAGS = Object.keys(TAG_LABELS) as ReviewTag[];
+
+/** Depois de concluída: 👍/👎 e etiquetas. Vira a reputação que os outros veem. */
+function ReviewCard({ tradeId, name }: { tradeId: string; name: string }) {
+  const existing = useQuery(myReviewQuery(tradeId));
+  const review = useReviewTrade(tradeId);
+  const [positive, setPositive] = useState<boolean | null>(null);
+  const [tags, setTags] = useState<ReviewTag[]>([]);
+  const [editing, setEditing] = useState(false);
+  const firstName = name.split(' ')[0];
+
+  if (existing.isLoading) return null;
+  if (existing.data && !editing) {
+    return (
+      <View style={styles.review}>
+        <Text style={styles.reviewTitle}>Você avaliou {firstName} {existing.data.positive ? '👍' : '👎'}</Text>
+        <Button
+          variant="ghost"
+          label="Mudar avaliação"
+          onPress={() => {
+            setPositive(existing.data?.positive ?? null);
+            setTags(existing.data?.tags ?? []);
+            setEditing(true);
+          }}
+        />
+      </View>
+    );
+  }
+  return (
+    <Animated.View entering={FadeInDown.duration(DURATION.base)} style={styles.review}>
+      <Text style={styles.reviewTitle}>Como foi trocar com {firstName}?</Text>
+      <View style={styles.actions}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Foi bem"
+          accessibilityState={{ selected: positive === true }}
+          onPress={() => setPositive(true)}
+          style={[styles.thumb, positive === true && { borderColor: colors.receive, backgroundColor: '#1E2A24' }]}
+        >
+          <Icon name="thumbUp" color={positive === true ? colors.receive : colors.textSoft} />
+          <Text style={styles.thumbText}>Foi bem</Text>
+        </PressableScale>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Teve problema"
+          accessibilityState={{ selected: positive === false }}
+          onPress={() => {
+            setPositive(false);
+            setTags([]);
+          }}
+          style={[styles.thumb, positive === false && { borderColor: colors.danger, backgroundColor: '#2A1E1E' }]}
+        >
+          <Icon name="thumbDown" color={positive === false ? colors.danger : colors.textSoft} />
+          <Text style={styles.thumbText}>Teve problema</Text>
+        </PressableScale>
+      </View>
+      {positive === true && (
+        <View style={styles.tagRow}>
+          {REVIEW_TAGS.map((t) => (
+            <Pill
+              key={t}
+              label={TAG_LABELS[t]}
+              active={tags.includes(t)}
+              onPress={() => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))}
+            />
+          ))}
+        </View>
+      )}
+      {positive === false && (
+        <Muted>Se foi algo grave (golpe, ofensa), use também “Denunciar” no menu ⋯ lá em cima.</Muted>
+      )}
+      {review.error && <Text style={styles.error}>Não deu para salvar: {review.error.message}</Text>}
+      <Button
+        label="Enviar avaliação"
+        disabled={positive === null}
+        loading={review.isPending}
+        onPress={() =>
+          positive !== null &&
+          review.mutate(
+            { positive, tags },
+            {
+              onSuccess: () => {
+                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                setEditing(false);
+              },
+            },
+          )
+        }
+      />
+    </Animated.View>
+  );
 }
 
 function Bubble({ message, mine }: { message: Message; mine: boolean }) {
@@ -327,6 +533,34 @@ const styles = StyleSheet.create({
   stepLabel: { fontFamily: fonts.bodySemi, fontSize: 11 },
   items: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   actions: { flexDirection: 'row', gap: 10 },
+  reviewsLink: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
+  reviewsLinkText: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.receive },
+  passed: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.give },
+  pill: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    justifyContent: 'center',
+  },
+  pillActive: { backgroundColor: colors.text, borderColor: colors.text },
+  pillText: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.textSoft },
+  review: { gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  reviewTitle: { fontFamily: fonts.bodySemi, fontSize: 14, color: colors.text },
+  thumb: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  thumbText: { fontFamily: fonts.bodySemi, fontSize: 14, color: colors.text },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   placeInput: {
     minHeight: 46,
     borderRadius: radius.md,

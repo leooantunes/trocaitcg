@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -21,9 +21,11 @@ import { PressableScale } from '../../components/PressableScale';
 import { BackBar } from '../../components/BackBar';
 import { SafetySheet } from '../../components/SafetySheet';
 import { Button, EmptyState, Muted } from '../../components/ui';
-import { matchesQuery, useCreateTrade } from '../../lib/api';
+import { cardPricesQuery, listingsQuery, matchesQuery, photoUrlsQuery, reputationQuery, useCreateTrade } from '../../lib/api';
+import { RepBadge } from '../../components/RepBadge';
+import { formatEur, sumPrices } from '../../lib/format';
 import { DURATION, SPRING, snappy } from '../../lib/motion';
-import type { Card, Match } from '../../lib/types';
+import type { Card, ListingDetail, Match } from '../../lib/types';
 import { colors, fonts, radius } from '../../theme';
 
 export default function MatchDetail() {
@@ -46,6 +48,20 @@ export default function MatchDetail() {
   const [safetyOpen, setSafetyOpen] = useState(false);
   /** Id da troca criada; enquanto existe, a celebração aparece e depois abre a conversa. */
   const [celebrating, setCelebrating] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+
+  // Extras do match: reputação, como a pessoa descreveu as cartas (condição, foto) e preço de referência.
+  const rep = useQuery(reputationQuery(userId ? [userId] : [])).data?.[userId ?? ''];
+  const getIds = useMemo(() => match?.get_cards.map((c) => c.id) ?? [], [match]);
+  const allIds = useMemo(() => [...getIds, ...(match?.give_cards.map((c) => c.id) ?? [])], [getIds, match]);
+  const listingsData = useQuery(listingsQuery(userId ?? '', getIds)).data;
+  const listings = useMemo(() => listingsData ?? {}, [listingsData]);
+  const prices = useQuery(cardPricesQuery(allIds)).data ?? {};
+  const photoPaths = useMemo(
+    () => Object.values(listings).map((l) => l.photo_path).filter((p): p is string => !!p),
+    [listings],
+  );
+  const photoUrls = useQuery(photoUrlsQuery(photoPaths)).data ?? {};
 
   // Timer preso ao ciclo de vida: se a pessoa sair antes, não é arrastada para a conversa depois.
   useEffect(() => {
@@ -86,6 +102,11 @@ export default function MatchDetail() {
     <SafeAreaView style={styles.screen}>
       <BackBar title={`Match com ${firstName}`} />
       <ScrollView contentContainerStyle={styles.content}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Ver avaliações de ${match.display_name}`}
+          onPress={() => router.push({ pathname: '/usuario/[id]', params: { id: match.user_id } })}
+        >
         <Animated.View entering={snappy(FadeInDown)} style={styles.profile}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{match.display_name.slice(0, 2).toUpperCase()}</Text>
@@ -93,12 +114,28 @@ export default function MatchDetail() {
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={styles.name}>{match.display_name}</Text>
             {match.neighborhood ? <Muted>{match.neighborhood}</Muted> : null}
+            <RepBadge rep={rep} showTags />
           </View>
+          <Text style={styles.seeReviews}>Avaliações ›</Text>
         </Animated.View>
+        </PressableScale>
 
         <Section title="Buscando" color={colors.receive} delay={50}>
           {match.get_cards.map((c, i) => (
-            <ToggleCard key={c.id} card={c} index={i} accent={colors.receive} on={!off[`g-${c.id}`]} onToggle={() => setOff((o) => ({ ...o, [`g-${c.id}`]: !o[`g-${c.id}`] }))} />
+            <ToggleCard
+              key={c.id}
+              card={c}
+              index={i}
+              accent={colors.receive}
+              on={!off[`g-${c.id}`]}
+              onToggle={() => setOff((o) => ({ ...o, [`g-${c.id}`]: !o[`g-${c.id}`] }))}
+              listing={listings[c.id]}
+              price={prices[c.id]}
+              onPhoto={(() => {
+                const url = listings[c.id]?.photo_path ? photoUrls[listings[c.id].photo_path as string] : undefined;
+                return url ? () => setPhoto(url) : undefined;
+              })()}
+            />
           ))}
         </Section>
 
@@ -110,7 +147,15 @@ export default function MatchDetail() {
             </Muted>
           )}
           {match.give_cards.map((c, i) => (
-            <ToggleCard key={c.id} card={c} index={i} accent={colors.give} on={!off[`d-${c.id}`]} onToggle={() => setOff((o) => ({ ...o, [`d-${c.id}`]: !o[`d-${c.id}`] }))} />
+            <ToggleCard
+              key={c.id}
+              card={c}
+              index={i}
+              accent={colors.give}
+              on={!off[`d-${c.id}`]}
+              onToggle={() => setOff((o) => ({ ...o, [`d-${c.id}`]: !o[`d-${c.id}`] }))}
+              price={prices[c.id]}
+            />
           ))}
         </Section>
 
@@ -120,6 +165,7 @@ export default function MatchDetail() {
           <Text style={styles.balanceText}>
             {get.length} × {give.length} cartas
           </Text>
+          <PriceLine get={get.map((c) => c.id)} give={give.map((c) => c.id)} prices={prices} />
         </Animated.View>
 
         {match.store ? (
@@ -153,6 +199,13 @@ export default function MatchDetail() {
         onDone={() => router.back()}
       />
 
+      <Modal visible={!!photo} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setPhoto(null)}>
+        <Pressable style={styles.photoBackdrop} onPress={() => setPhoto(null)} accessibilityLabel="Fechar foto">
+          {photo && <Image source={{ uri: photo }} style={styles.photo} resizeMode="contain" accessibilityLabel="Foto da carta real" />}
+          <Muted>Foto enviada por {firstName}. Toque para fechar.</Muted>
+        </Pressable>
+      </Modal>
+
       {celebrating && (
         <Animated.View entering={FadeIn.duration(DURATION.quick)} style={styles.celebration}>
           <Confetti />
@@ -176,13 +229,33 @@ function Section({ title, color, delay, children }: { title: string; color: stri
   );
 }
 
-function ToggleCard({ card, on, onToggle, accent, index }: {
+/** Valor de referência dos dois lados, quando o catálogo tem preço. */
+function PriceLine({ get, give, prices }: { get: string[]; give: string[]; prices: Record<string, number | null> }) {
+  const a = sumPrices(get, prices);
+  const b = sumPrices(give, prices);
+  if (a.total === 0 && b.total === 0) return null;
+  const partial = a.missing + b.missing > 0;
+  return (
+    <Muted>
+      Valor de referência: {formatEur(a.total)} × {formatEur(b.total)}
+      {partial ? ' (algumas cartas sem preço)' : ''}. Tendência Cardmarket, só para ter uma ideia.
+    </Muted>
+  );
+}
+
+function ToggleCard({ card, on, onToggle, accent, index, listing, price, onPhoto }: {
   card: Card;
   on: boolean;
   onToggle: () => void;
   accent: string;
   index: number;
+  listing?: ListingDetail;
+  price?: number | null;
+  onPhoto?: () => void;
 }) {
+  const meta = [listing ? `${listing.condition} · ${listing.language}` : null, typeof price === 'number' ? formatEur(price) : null]
+    .filter(Boolean)
+    .join(' · ');
   const style = useAnimatedStyle(() => ({
     opacity: withTiming(on ? 1 : 0.5, { duration: DURATION.quick }),
     borderColor: withTiming(on ? accent : colors.border, { duration: DURATION.quick }),
@@ -195,7 +268,13 @@ function ToggleCard({ card, on, onToggle, accent, index }: {
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={styles.cardName}>{card.name}</Text>
           <Muted>{card.set_name}</Muted>
+          {meta ? <Text style={styles.meta}>{meta}</Text> : null}
         </View>
+        {onPhoto ? (
+          <PressableScale accessibilityRole="button" accessibilityLabel={`Ver foto real de ${card.name}`} onPress={onPhoto} style={styles.photoBtn}>
+            <Icon name="camera" size={18} color={colors.textSoft} />
+          </PressableScale>
+        ) : null}
         <View style={[styles.check, on ? { backgroundColor: accent, borderColor: accent } : null]}>
           {on && (
             <Animated.View entering={snappy(ZoomIn)}>
@@ -239,6 +318,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   cardName: { fontFamily: fonts.bodySemi, fontSize: 15, color: colors.text },
+  seeReviews: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.receive },
+  meta: { fontFamily: fonts.bodySemi, fontSize: 12, color: colors.textSoft },
+  photoBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  photoBackdrop: { flex: 1, backgroundColor: 'rgba(10,11,14,0.95)', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 20 },
+  photo: { width: '100%', height: '75%' },
   check: {
     width: 26,
     height: 26,

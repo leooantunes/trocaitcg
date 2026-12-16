@@ -15,6 +15,12 @@ export type IconName =
   | 'store'
   | 'trash'
   | 'logout'
+  | 'edit'
+  | 'calendar'
+  | 'share'
+  | 'camera'
+  | 'thumbUp'
+  | 'thumbDown'
   | 'more';
 
 export function Icon({ name, size = 22, color = '#F2F1EC', strokeWidth = 2 }: {
@@ -60,6 +66,22 @@ export function Icon({ name, size = 22, color = '#F2F1EC', strokeWidth = 2 }: {
       {name === 'store' && <Path {...p} d="M3 10l9-6 9 6v10H3zM9 20v-6h6v6" />}
       {name === 'trash' && <Path {...p} d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />}
       {name === 'logout' && <Path {...p} d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11" />}
+      {name === 'edit' && <Path {...p} d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
+      {name === 'calendar' && (
+        <>
+          <Rect {...p} x={3.5} y={5} width={17} height={15} rx={2} />
+          <Path {...p} d="M3.5 10h17M8 3v4M16 3v4" />
+        </>
+      )}
+      {name === 'share' && <Path {...p} d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />}
+      {name === 'camera' && (
+        <>
+          <Path {...p} d="M4 8h3l2-3h6l2 3h3v11H4z" />
+          <Circle {...p} cx={12} cy={13} r={3.5} />
+        </>
+      )}
+      {name === 'thumbUp' && <Path {...p} d="M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 2.5 2.5L13 9h6a2 2 0 0 1 2 2.3l-1.2 6.6A2.5 2.5 0 0 1 17.3 20H7" />}
+      {name === 'thumbDown' && <Path {...p} d="M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 2.5-2.5L13 15h6a2 2 0 0 0 2-2.3l-1.2-6.6A2.5 2.5 0 0 0 17.3 4H7" />}
       {name === 'more' && (
         <>
           <Circle cx={5} cy={12} r={1.8} fill={color} />

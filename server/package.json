@@ -5,6 +5,7 @@
   "scripts": {
     "sync": "tsx --env-file=.env src/sync-cards.ts",
     "sync:full": "tsx --env-file=.env src/sync-cards.ts --full",
+    "sync:prices": "tsx --env-file=.env src/sync-cards.ts --prices",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

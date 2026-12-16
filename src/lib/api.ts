@@ -422,6 +422,10 @@ export function useSetCardPhoto(kind: ListKind) {
       let path: string | null = null;
       if (input.uri) {
         const mime = input.mimeType ?? 'image/jpeg';
+        // O bucket só aceita estes; HEIC (padrão do iPhone) chegaria aqui se a conversão falhasse.
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+          throw new Error('Formato de foto não suportado. Tente tirar a foto pelo app ou escolher outra.');
+        }
         const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
         path = `${userId}/${input.item.id}-${Date.now()}.${ext}`;
         const body = await (await fetch(input.uri)).arrayBuffer();

@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useMemo, useState } from 'react';
-import { Alert, Image, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Linking, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardThumb } from '../../components/CardThumb';
@@ -44,16 +44,30 @@ export default function MinhaLista() {
   }, [cityMatches, want.data]);
 
   async function pickPhoto(item: UserCard, source: 'camera' | 'library') {
-    setZoomed(null); // o seletor do sistema abre melhor sem o modal por cima
-    const perm =
-      source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Sem permissão', source === 'camera' ? 'Libere a câmera nos ajustes para fotografar a carta.' : 'Libere o acesso às fotos nos ajustes.');
-      return;
+    // Fecha a carta ampliada e espera o modal sumir: no iOS, abrir o seletor do sistema
+    // enquanto um modal ainda está fechando falha em silêncio.
+    setZoomed(null);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+
+    // Galeria não precisa de permissão (o seletor do sistema já é privado); só a câmera.
+    if (source === 'camera') {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Câmera bloqueada', 'Libere a câmera nos Ajustes para fotografar a carta, ou escolha uma foto da galeria.', [
+          { text: 'Agora não', style: 'cancel' },
+          { text: 'Abrir Ajustes', onPress: () => void Linking.openSettings() },
+        ]);
+        return;
+      }
     }
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, allowsEditing: true, aspect: [5, 7] };
+    const options: ImagePicker.ImagePickerOptions = {
+      mediaTypes: ['images'],
+      quality: 0.6,
+      allowsEditing: true,
+      aspect: [5, 7], // só o Android respeita; no iOS o corte é livre
+      // iPhone salva em HEIC; "compatible" entrega JPEG, que é o que o Storage aceita.
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    };
     const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
     const asset = result.canceled ? null : result.assets[0];
     if (!asset) return;

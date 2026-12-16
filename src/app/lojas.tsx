@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -6,10 +6,12 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, Vi
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackBar } from '../components/BackBar';
+import { Icon } from '../components/Icon';
 import { PressableScale } from '../components/PressableScale';
+import { SafetySheet } from '../components/SafetySheet';
 import { StoreSuggestions } from '../components/StoreSuggestions';
 import { Button, EmptyState, Field, Muted } from '../components/ui';
-import { agendaQuery, matchesQuery, useCancelVisit, usePlanVisit } from '../lib/api';
+import { agendaQuery, keys, matchesQuery, useCancelVisit, usePlanVisit } from '../lib/api';
 import { useMyProfile, useUserId } from '../lib/auth';
 import { dayLabel, isoDate, nextDays, parseIsoDate } from '../lib/format';
 import { DURATION, snappy, stagger } from '../lib/motion';
@@ -80,6 +82,8 @@ export default function Lojas() {
 
 function VisitRow({ visit, mine, isMatch }: { visit: StoreVisit; mine: boolean; isMatch: boolean }) {
   const cancel = useCancelVisit();
+  const qc = useQueryClient();
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const body = (
     <View style={[styles.row, isMatch && styles.rowMatch]}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -112,20 +116,49 @@ function VisitRow({ visit, mine, isMatch }: { visit: StoreVisit; mine: boolean; 
         >
           <Text style={styles.cancelText}>Cancelar</Text>
         </PressableScale>
-      ) : isMatch ? (
-        <Text style={styles.cta}>Ver match ›</Text>
-      ) : null}
+      ) : (
+        <>
+          {isMatch ? <Text style={styles.cta}>Ver match ›</Text> : null}
+          {/* Exigência 1.2 da App Store: o recado é texto de outra pessoa, então dá para denunciar/bloquear. */}
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={`Bloquear ou denunciar ${visit.display_name}`}
+            onPress={() => setSafetyOpen(true)}
+            style={styles.more}
+          >
+            <Icon name="more" size={20} color={colors.textMuted} />
+          </PressableScale>
+        </>
+      )}
     </View>
   );
-  if (!isMatch || mine) return body;
+  const sheet = mine ? null : (
+    <SafetySheet
+      visible={safetyOpen}
+      user={{ id: visit.user_id, name: visit.display_name }}
+      onClose={() => setSafetyOpen(false)}
+      onDone={() => qc.invalidateQueries({ queryKey: keys.agenda })}
+    />
+  );
+  if (!isMatch || mine) {
+    return (
+      <>
+        {body}
+        {sheet}
+      </>
+    );
+  }
   return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityLabel={`${visit.display_name} vai à ${visit.store}. Ver match`}
-      onPress={() => router.push({ pathname: '/match/[userId]', params: { userId: visit.user_id } })}
-    >
-      {body}
-    </PressableScale>
+    <>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`${visit.display_name} vai à ${visit.store}. Ver match`}
+        onPress={() => router.push({ pathname: '/match/[userId]', params: { userId: visit.user_id } })}
+      >
+        {body}
+      </PressableScale>
+      {sheet}
+    </>
   );
 }
 
@@ -211,6 +244,7 @@ const styles = StyleSheet.create({
   store: { fontFamily: fonts.bodySemi, fontSize: 15, color: colors.text },
   who: { fontFamily: fonts.body, fontSize: 13, color: colors.textSoft },
   cta: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.receive },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
   cancel: { minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' },
   cancelText: { fontFamily: fonts.bodySemi, fontSize: 13, color: colors.textMuted },
   form: {

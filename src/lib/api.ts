@@ -441,7 +441,8 @@ export function useSetCardPhoto(kind: ListKind) {
       if (input.item.photo_path) await supabase.storage.from(PHOTO_BUCKET).remove([input.item.photo_path]);
       return path;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.myList(kind) }),
+    // A carta pode ser da outra lista (foto recuperada depois de o Android encerrar o app).
+    onSuccess: (_path, input) => qc.invalidateQueries({ queryKey: keys.myList(input.item.kind ?? kind) }),
   });
 }
 

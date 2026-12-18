@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { useMemo, useState } from 'react';
-import { Alert, Image, Linking, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Image, Linking, Platform, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition, ZoomIn, ZoomOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardThumb } from '../../components/CardThumb';
@@ -22,6 +23,7 @@ import { colors, fonts } from '../../theme';
 
 const GAP = 12;
 const PADDING = 20;
+const PENDING_PHOTO_KEY = 'pending-card-photo';
 
 export default function MinhaLista() {
   const [kind, setKind] = useState<ListKind>('have');
@@ -42,6 +44,30 @@ export default function MinhaLista() {
     const ids = new Set((cityMatches ?? []).flatMap((m) => m.get_cards.map((c) => c.id)));
     return (want.data ?? []).filter((w) => ids.has(w.card_id)).length;
   }, [cityMatches, want.data]);
+
+  // Foto tirada antes de o Android encerrar o app: envia agora para a carta guardada.
+  const listsReady = have.isSuccess && want.isSuccess;
+  const savePhoto = setPhoto.mutate;
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !listsReady) return;
+    let cancelled = false;
+    void (async () => {
+      const id = await AsyncStorage.getItem(PENDING_PHOTO_KEY).catch(() => null);
+      if (!id) return;
+      await AsyncStorage.removeItem(PENDING_PHOTO_KEY).catch(() => {});
+      const pending = await ImagePicker.getPendingResultAsync().catch(() => null);
+      const asset = pending && 'canceled' in pending && !pending.canceled ? pending.assets[0] : null;
+      const item = [...(have.data ?? []), ...(want.data ?? [])].find((c) => c.id === id);
+      if (cancelled || !asset || !item) return;
+      savePhoto(
+        { item, uri: asset.uri, mimeType: asset.mimeType },
+        { onError: (e) => Alert.alert('Não deu para enviar a foto', e.message) },
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [listsReady, have.data, want.data, savePhoto]);
 
   async function pickPhoto(item: UserCard, source: 'camera' | 'library') {
     // Fecha a carta ampliada e espera o modal sumir: no iOS, abrir o seletor do sistema
@@ -68,7 +94,11 @@ export default function MinhaLista() {
       // iPhone salva em HEIC; "compatible" entrega JPEG, que é o que o Storage aceita.
       preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     };
+    // Android pode encerrar o app enquanto a câmera/galeria está aberta (pouca memória).
+    // Guarda a carta para enviar a foto quando o app reabrir (ver efeito acima).
+    if (Platform.OS === 'android') await AsyncStorage.setItem(PENDING_PHOTO_KEY, item.id).catch(() => {});
     const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+    if (Platform.OS === 'android') AsyncStorage.removeItem(PENDING_PHOTO_KEY).catch(() => {});
     const asset = result.canceled ? null : result.assets[0];
     if (!asset) return;
     setPhoto.mutate(
@@ -95,8 +125,12 @@ export default function MinhaLista() {
         },
       });
     }
-    buttons.push({ text: 'Cancelar', style: 'cancel' });
-    Alert.alert('Foto da sua carta', 'Uma foto da carta real mostra o estado dela para quem quer trocar com você.', buttons);
+    // O Android mostra no máximo 3 botões e descarta o resto. Com 3 ações, o "Cancelar" sairia
+    // e o alerta não fecharia: lá ele fecha tocando fora ou no voltar (cancelable).
+    if (Platform.OS !== 'android' || buttons.length < 3) buttons.push({ text: 'Cancelar', style: 'cancel' });
+    Alert.alert('Foto da sua carta', 'Uma foto da carta real mostra o estado dela para quem quer trocar com você.', buttons, {
+      cancelable: true,
+    });
   }
 
   async function shareList() {

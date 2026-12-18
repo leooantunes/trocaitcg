@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "406663079677",
+    "project_id": "trocaitcg-d932d",
+    "storage_bucket": "trocaitcg-d932d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:406663079677:android:00b248a568704659388094",
+        "android_client_info": {
+          "package_name": "com.sidequeststudio.trocaitcg"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAmYz_iqzJ1tF7uCtkpUOXLSMw71uYoyDs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

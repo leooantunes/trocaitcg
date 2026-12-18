@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
@@ -13,18 +13,20 @@ const PALETTE = [colors.receive, colors.give, colors.text, '#3B7DD8', '#E5B323']
 
 function Piece({ index, height, width }: { index: number; height: number; width: number }) {
   const progress = useSharedValue(0);
+  // Sorteado uma vez por peça (inicializador do useState): render continua puro.
+  const [rand] = useState(() => Array.from({ length: 7 }, Math.random));
   const cfg = useMemo(
     () => ({
-      x: Math.random() * width,
-      drift: (Math.random() - 0.5) * 160,
-      spin: (Math.random() - 0.5) * 900,
-      delay: Math.random() * 250,
-      duration: 900 + Math.random() * 600,
-      w: 6 + Math.random() * 6,
-      h: 10 + Math.random() * 8,
+      x: rand[0] * width,
+      drift: (rand[1] - 0.5) * 160,
+      spin: (rand[2] - 0.5) * 900,
+      delay: rand[3] * 250,
+      duration: 900 + rand[4] * 600,
+      w: 6 + rand[5] * 6,
+      h: 10 + rand[6] * 8,
       color: PALETTE[index % PALETTE.length],
     }),
-    [index, width],
+    [rand, index, width],
   );
 
   useEffect(() => {

@@ -113,6 +113,7 @@
     },
     "android": {
       "package": "com.sidequeststudio.trocaitcg",
+      "googleServicesFile": "./google-services.json",
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -156,7 +157,8 @@
           "imageWidth": 200,
           "backgroundColor": "#121418"
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": false
